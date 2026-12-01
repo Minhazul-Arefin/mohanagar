@@ -159,12 +159,14 @@ export class Traffic {
     // keep the bubble around the player full
     for (let i = V.length - 1; i >= 0; i--) {
       const v = V[i];
+      if (v.player || v.passenger) continue;
       if (Math.hypot(v.pos.x - player.x, v.pos.z - player.z) > this.R + 40) { this.remove(v); V.splice(i, 1); }
     }
     for (let k = 0; k < 4 && V.length < this.count; k++) this.spawn(player.x, player.z, V.length < this.count * 0.5 ? 15 : this.R * 0.55, this.R);
 
     const closed = gates.filter((g) => g.closed);
     for (const v of V) {
+      if (v.player || v.parked) continue; // driven by the player / left parked
       v.dt = dt;
       const fx = v.fx, fz = v.fz, lx = fz, lz = -fx;
       const look = v.halfLen + 5 + v.speed * 1.6;

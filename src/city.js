@@ -734,6 +734,12 @@ export function buildCity(scene, renderer, map) {
       if (d < R && d > 1e-4) { p.x = c.x + (dx / d) * R; p.z = c.z + (dz / d) * R; }
     }
   };
+  out.insideBuilding = (x, z, y) => {
+    for (const poly of out.polyGrid.get(Math.floor(x / PC) * 100000 + Math.floor(z / PC)) || []) {
+      if (y < poly.H + 0.9 && x > poly.x0 && x < poly.x1 && z > poly.z0 && z < poly.z1 && pointIn(poly.P, x, z)) return true;
+    }
+    return false;
+  };
   out.groundAt = (x, z, y) => {
     const deck = map.deckAt(x, z, y);
     if (deck) return { y: deck.h + 0.02, deck };

@@ -8,6 +8,7 @@ import { People, PMAT } from './people.js';
 import { Train } from './train.js';
 import { Sound } from './sound.js';
 import { Minimap } from './minimap.js';
+import { Player } from './player.js';
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -157,16 +158,18 @@ setTime(tod); setQuality(low || Q.get('quality') === 'low');
 
 // ---------- player ----------
 const st = startSpot();
-const player = { pos: new THREE.Vector3(+(Q.get('x') ?? st.x), +(Q.get('y') ?? 0.2), +(Q.get('z') ?? st.z)), vy: 0, onGround: true, bob: 0 };
-let yaw = Q.has('yaw') ? +Q.get('yaw') : Math.atan2(-(st.look.x - player.pos.x), -(st.look.z - player.pos.z));
-let pitch = Q.has('pitch') ? +Q.get('pitch') : 0.12;
-const FLY = Q.has('fly');
 const keys = {};
 let started = false, dragging = false;
+const player = new Player({
+  scene, camera, city, map, traffic, people, train, sound, keys,
+  x: +(Q.get('x') ?? st.x), z: +(Q.get('z') ?? st.z), y: +(Q.get('y') ?? 0.2),
+  yaw: Q.has('yaw') ? +Q.get('yaw') : Math.atan2(-(st.look.x - st.x), -(st.look.z - st.z)),
+});
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'KeyM') $('mute').textContent = sound.toggleMute() ? '🔇 muted' : '';
   if (e.code === 'Space') e.preventDefault();
+  if (started && !e.repeat) player.key(e.code);
 });
 addEventListener('keyup', (e) => (keys[e.code] = false));
 const canvas = renderer.domElement;
@@ -177,48 +180,9 @@ $('overlay').addEventListener('click', () => {
 canvas.addEventListener('mousedown', () => { dragging = true; if (started && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {}); });
 addEventListener('mouseup', () => (dragging = false));
 addEventListener('mousemove', (e) => {
-  if (!started || !(document.pointerLockElement === canvas || dragging)) return;
-  yaw -= e.movementX * 0.0022; pitch -= e.movementY * 0.0022;
-  pitch = Math.max(-1.45, Math.min(1.45, pitch));
+  if (started && (document.pointerLockElement === canvas || dragging)) player.look(e.movementX, e.movementY);
 });
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
-
-const BOUND_X = map.half[0] + 60, BOUND_Z = map.half[1] + 60;
-function movePlayer(dt) {
-  const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-  let mx = 0, mz = 0;
-  if (started) {
-    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-    const r = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-    mx = fx * f + rx * r; mz = fz * f + rz * r;
-  }
-  const len = Math.hypot(mx, mz), p = player.pos;
-  const ox = p.x, oz = p.z;
-  if (len > 0) {
-    const sp = keys.ShiftLeft || keys.ShiftRight ? 7.5 : 3.2;
-    p.x += (mx / len) * sp * dt; p.z += (mz / len) * sp * dt;
-    player.bob += dt * sp * 2.2;
-  }
-  city.collide(p, 0.3);
-  traffic.pushOut(p, 0.3);
-  train.pushOut(p);
-  for (const n of people.list) {
-    const dx = p.x - n.x, dz = p.z - n.z, d = Math.hypot(dx, dz);
-    if (d < 0.55 && d > 0.001 && Math.abs(p.y - n.group.position.y) < 1.5) { p.x = n.x + (dx / d) * 0.55; p.z = n.z + (dz / d) * 0.55; }
-  }
-  // flyover parapets: don't walk off the deck
-  if (p.y > 1.2 && player.onGround && !map.deckAt(p.x, p.z, p.y)) { p.x = ox; p.z = oz; }
-  p.x = Math.max(-BOUND_X, Math.min(BOUND_X, p.x)); p.z = Math.max(-BOUND_Z, Math.min(BOUND_Z, p.z));
-  const g = city.groundAt(p.x, p.z, p.y).y;
-  if (keys.Space && player.onGround && started) { player.vy = 5; player.onGround = false; }
-  if (FLY) { /* screenshot camera */ }
-  else if (player.onGround) p.y += (g - p.y) * Math.min(1, dt * 15);
-  else { player.vy -= 14 * dt; p.y += player.vy * dt; if (p.y <= g) { p.y = g; player.vy = 0; player.onGround = true; } }
-  const bob = len > 0 && player.onGround ? Math.sin(player.bob) * 0.045 : 0;
-  camera.position.set(p.x, p.y + 1.62 + bob, p.z);
-  camera.rotation.set(pitch, yaw, 0);
-  sound.setListener(p.x, p.z, fx, fz);
-}
 
 function whereAmI(x, z, y) {
   const deck = map.deckAt(x, z, y);
@@ -246,7 +210,7 @@ if (Q.has('shot')) {
     if (tgt) {
       const d = +(Q.get('dist') || 5), sx = tgt.fz, sz = -tgt.fx, a = 0.6;
       player.pos.set(tgt.x + (sx * Math.cos(a) + tgt.fx * Math.sin(a)) * d, tgt.y, tgt.z + (sz * Math.cos(a) + tgt.fz * Math.sin(a)) * d);
-      yaw = Math.atan2(-(tgt.x - player.pos.x), -(tgt.z - player.pos.z)); pitch = -0.12;
+      player.yaw = Math.atan2(-(tgt.x - player.pos.x), -(tgt.z - player.pos.z)); player.pitch = -0.12;
     }
   }
 }
@@ -262,14 +226,16 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);
   step(dt);
-  movePlayer(dt);
+  player.update(dt, started);
+  sound.setListener(player.pos.x, player.pos.z, -Math.sin(player.yaw), -Math.cos(player.yaw));
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);
-  minimap.draw(player.pos.x, player.pos.z, yaw, traffic, train, labels);
+  minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels);
   if ((hudT -= dt) <= 0) {
     hudT = 0.3;
     $('where').textContent = '📍 ' + whereAmI(player.pos.x, player.pos.z, player.pos.y) + (train.active ? ' · 🚆 train coming' : '');
+    const h = player.hint(); $('action').textContent = h; $('action').style.display = h ? 'block' : 'none';
   }
   renderer.render(scene, camera);
 }
 frame();
-window.__game = { scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { yaw = y; pitch = p; } };
+window.__game = { scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };
