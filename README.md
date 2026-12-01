@@ -24,4 +24,6 @@ then open http://localhost:9000
 Gulshan, Banani, Baridhara, Cantonment, Motijheel, Hazrat Shahjalal Airport and a river port at Sadarghat · enterable buildings · driving · missions and story.
 
 ## Credits
+See [CREDITS.md](CREDITS.md) for full credits.
+
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the Open Database License (ODbL).

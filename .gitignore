@@ -1,13 +1,6 @@
 # raw downloads and caches (large, or licences not yet checked)
 assets/incoming/
 tools/osm_cache/
-# third-party models: keep out of the public repo until licences are confirmed
-assets/models/cng_hd.glb
-assets/models/rickshaw_hd.glb
-assets/models/car_sport.glb
-assets/previews/cng_hd.png
-assets/previews/rickshaw_hd.png
-assets/previews/car_sport.png
 __pycache__/
 *.pyc
 .DS_Store
