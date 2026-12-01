@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mohanagar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cdd5d6; font-family: system-ui, sans-serif; }
+  #c { display: block; width: 100vw; height: 100vh; }
+  #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20,24,28,.55); color: #fff; cursor: pointer; z-index: 10; }
+  #overlay.hidden { display: none; }
+  .card { max-width: 440px; margin: 16px; padding: 26px 30px; background: rgba(15,18,22,.88); border-radius: 14px; line-height: 1.55; }
+  .card h1 { margin: 0; font-family: 'Hind Siliguri', sans-serif; font-size: 40px; line-height: 1.2; }
+  .card .sub { opacity: .75; margin-bottom: 14px; }
+  .card .go { margin-top: 16px; font-weight: 700; color: #ffd54f; }
+  kbd { background: #2b3038; border: 1px solid #444b55; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+  #hud { position: fixed; left: 14px; top: 12px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); font-size: 14px; pointer-events: none; }
+  #hud .t { font-family: 'Hind Siliguri', sans-serif; font-size: 20px; font-weight: 700; }
+  #hud .hint { opacity: .8; font-size: 12px; margin-top: 4px; }
+  #minimap { position: fixed; right: 14px; top: 14px; width: 180px; height: 180px; border-radius: 50%; box-shadow: 0 2px 10px rgba(0,0,0,.4); pointer-events: none; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; background: #fff; border-radius: 50%; opacity: .7; pointer-events: none; }
+  #loading { position: fixed; inset: 0; display: flex; text-align: center; line-height: 1.6; align-items: center; justify-content: center; color: #333; font-size: 18px; z-index: 20; background: #cdd5d6; }
+  #attr { position: fixed; right: 10px; bottom: 6px; color: #fff; font-size: 11px; opacity: .7; text-shadow: 0 1px 2px #000; }
+  #mute { position: fixed; left: 14px; bottom: 12px; color: #fff; text-shadow: 0 1px 3px #000; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="loading">Building Khilgaon…</div>
+  <div id="overlay" class="hidden">
+    <div class="card">
+      <h1>মহানগর · Mohanagar</h1>
+      <div class="sub">Khilgaon, Dhaka — early prototype</div>
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk &nbsp; <kbd>Shift</kbd> run &nbsp; <kbd>Space</kbd> jump</div>
+      <div>Mouse to look &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>Esc</kbd> free the mouse</div>
+      <div><kbd>T</kbd> day / evening / night &nbsp; <kbd>Q</kbd> low quality (faster)</div>
+      <div style="opacity:.7;font-size:13px;margin-top:8px">Real streets &amp; buildings from OpenStreetMap. You start next to the Khilgaon Flyover — walk up its ramp! Trains pass the rail gate every minute or so.</div>
+      <div class="go">Click to start</div>
+    </div>
+  </div>
+  <div id="hud"><div class="t">মহানগর · Mohanagar</div><div id="where"></div><div class="hint">WASD walk · Shift run · Space jump · M mute · T time: <b id="tod">Day</b> · Q quality: <b id="qual">High</b></div></div>
+  <canvas id="minimap" width="360" height="360"></canvas>
+  <div id="cross"></div>
+  <div id="mute"></div>
+  <div id="attr">Map data © OpenStreetMap contributors</div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
