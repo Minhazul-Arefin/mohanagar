@@ -86,7 +86,7 @@ function airliner() {
 
 export function createLandmarks(scene, map, city) {
   seed(4242);
-  const out = { boats: [], update() {} };
+  const out = { boats: [], planes: [], update() {} };
   const water = city.bigAreas.filter((a) => a.k === 'water');
   const sadar = map.toXZ(23.7058, 90.4093);
   out.inWater = (x, z) => water.some((a) => x > a.x0 && x < a.x1 && z > a.z0 && z < a.z1 && pointIn(a.P, x, z) && !a.holes.some((h) => pointIn(h, x, z)));
@@ -197,7 +197,7 @@ export function createLandmarks(scene, map, city) {
       const x = rand(a.x0 + 25, a.x1 - 25), z = rand(a.z0 + 25, a.z1 - 25);
       if (!pointIn(a.P, x, z)) continue;
       const m = airliner(), mesh = new THREE.Mesh(m.geo, MAT);
-      mesh.position.set(x, 0, z); mesh.rotation.y = rand(0, 6.28); mesh.castShadow = true; scene.add(mesh); k++;
+      mesh.position.set(x, 0, z); mesh.rotation.y = rand(0, 6.28); mesh.rotation.order = 'YXZ'; mesh.castShadow = true; scene.add(mesh); k++; out.planes.push({ mesh, home: mesh.position.clone() });
     }
   }
   out.update = (dt, t) => {

@@ -314,6 +314,7 @@ const missions = new Missions(scene, map, nav, {
   toast: (h, sec) => { $('toast').innerHTML = h; $('toast').style.display = 'block'; toastT = sec; },
   money: (m) => { $('money').textContent = m ? '৳ ' + m.toLocaleString('en-IN') : ''; },
 });
+player.planes = landmarks.planes;
 const shops = new Shops(scene, map, {
   player, traffic, missions, bodies: { ...bodies, tony: assets.jack },
   display: { mannequinA: props.mannequinA, mannequinB: props.mannequinB, ak47: props.ak47, ak12: props.ak12,
@@ -426,6 +427,7 @@ function frame() {
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);
   minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels, dt, nav);
   tickClock(dt);
+  if (player.mode === 'fly') scene.fog.far = Math.max(scene.fog.far, 360 + player.pos.y * 8); // see further from the air
   missions.update(dt, t, player);
   shops.update(t);
   sector1.update(player.pos.x, player.pos.z);
