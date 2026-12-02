@@ -1,6 +1,6 @@
 """Make a downloaded static model (prop, statue, mannequin, building, weapon) game-ready.
 
-blender -b -P prop.py -- IN OUT [--height 1.7 | --length 0.9 --axis Y] [--front -Y] [--tris 20000] [--tex 1024] [--drop regex] [--dropimg regex] [--basecolor img] [--normal img]
+blender -b -P prop.py -- IN OUT [--height 1.7 | --length 0.9 --axis Y] [--front -Y] [--tris 20000] [--tex 1024] [--drop regex] [--dropimg regex] [--basecolor img] [--normal img] [--dropmat regex] [--rotx deg]
 
 - height: scale so the model is this tall.  length+axis: scale so its extent along axis (X/Y/Z, Blender axes) is this long.
 - front: Blender axis the model's front faces (+X, -X, +Y, -Y); it is turned so the front faces -Y (= +Z in three.js).
@@ -12,8 +12,9 @@ a = sys.argv[sys.argv.index('--') + 1:]
 src, dst = a[0], a[1]
 opt = {a[i][2:]: a[i + 1] for i in range(2, len(a) - 1, 2)}
 TRIS, TEX = int(opt.get('tris', 20000)), int(opt.get('tex', 1024))
-bpy.ops.wm.read_factory_settings(use_empty=True)
 ext = src.lower().rsplit('.', 1)[-1]
+if ext == 'blend': bpy.ops.wm.open_mainfile(filepath=src)
+else: bpy.ops.wm.read_factory_settings(use_empty=True)
 if ext == 'fbx': bpy.ops.import_scene.fbx(filepath=src)
 elif ext in ('glb', 'gltf'): bpy.ops.import_scene.gltf(filepath=src)
 elif ext == 'obj': bpy.ops.wm.obj_import(filepath=src)
@@ -36,6 +37,19 @@ bpy.context.view_layer.objects.active = meshes[0]
 if len(meshes) > 1: bpy.ops.object.join()
 ob = bpy.context.object
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+if 'dropflat' in opt:  # delete the flat ground the model stands on (faces facing up/down at the lowest level)
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(ob.data); zmin = min(v.co.z for v in bm.verts); zr = max(v.co.z for v in bm.verts) - zmin
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if abs(f.normal.z) > 0.9 and all(v.co.z < zmin + zr * float(opt['dropflat']) for v in f.verts)], context='FACES')
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    bm.to_mesh(ob.data); bm.free()
+if 'dropmat' in opt:  # delete faces that use matching materials (e.g. a ground plane baked into the mesh)
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(ob.data)
+    bad = {i for i, m in enumerate(ob.data.materials) if m and re.search(opt['dropmat'], m.name)}
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in bad], context='FACES')
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    bm.to_mesh(ob.data); bm.free()
 if 'rotx' in opt: ob.rotation_euler = (math.radians(float(opt['rotx'])), 0, 0); bpy.ops.object.transform_apply(rotation=True)
 # face -Y
 rot = {'-Y': 0, '+X': -math.pi / 2, '+Y': math.pi, '-X': math.pi / 2}[opt.get('front', '-Y')]

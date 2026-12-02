@@ -23,6 +23,7 @@
 | Traffic pack: city bus, school bus, garbage truck, service truck, post van, ambulance, police sedan, Cubara, Liga | `assets/models/vehicles/*.glb` | _author to be confirmed_ | Sketchfab "Traffic AI Vehicles (lowpoly)" — CC · _link to be added_ |
 | Biman Bangladesh Airlines Airbus A310-300, McDonnell Douglas DC-9-30, C-17 Globemaster III, Bangladeshi J-7 | `assets/models/aircraft/*.glb` | _authors to be confirmed_ | Sketchfab — CC · _links to be added_ |
 | Colourful decorated truck, red motorcycle, cycle (low poly) | `assets/models/vehicles/{decotruck,motorcycle,cycle}.glb` | _authors to be confirmed_ | Sketchfab — CC · _links to be added_ |
+| Fictional fighter-bomber (MiG-33), C-18A Skylord, aircraft hangar, Bangladesh Railway LHB coach | `assets/models/aircraft/{mig33,c18}.glb`, `assets/models/props/{hangar,coach}.glb` | _authors to be confirmed_ | Sketchfab — CC · _links to be added_ |
 
 Models were reduced in polygon count, rescaled and re-oriented for real-time use (tools/blender/*.py); characters are animated in code.
 Not used: downloads that turned out to be pirated or ripped from commercial games (Lamborghini Veneno, Yamaha R15 — DesireFX re-uploads; BMW M6 patrol, Apollo EVO, FrankNStein, Bugatti Veyron — racing-game rips; PP-19 Vityaz — Escape from Tarkov rip).

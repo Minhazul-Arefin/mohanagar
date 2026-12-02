@@ -42,7 +42,16 @@ function loco(len) {
 }
 
 export class Train {
+  // swap the built-in coaches for a model (faces +Z, real length taken from the model)
+  setCoach(model) {
+    const len = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).z;
+    for (const c of this.cars.slice(1)) {
+      this.scene.remove(c.mesh); const m = model.clone(true); m.traverse((o) => (o.castShadow = true)); m.visible = c.mesh.visible; c.mesh = m; c.len = len; this.scene.add(m);
+    }
+    this.length = this.cars.reduce((s, c) => s + c.len + 0.8, 0);
+  }
   constructor(scene, map, sound) {
+    this.scene = scene;
     this.map = map; this.line = map.railLine; this.sound = sound;
     this.active = false; this.timer = 25; this.dir = -1; this.speed = 12;
     const color = pick(['#2f5d3a', '#7a2e22', '#3b4a5a']);
