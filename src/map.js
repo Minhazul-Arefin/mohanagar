@@ -1,34 +1,48 @@
-// Loads data/khilgaon.json (from OpenStreetMap) and builds: node heights (flyover ramps),
-// a road graph for traffic, a walk graph for people, spatial lookups, and the railway line.
-export const DRIVE = new Set(['trunk', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary',
-  'tertiary_link', 'unclassified', 'residential', 'living_street', 'service']);
+// Map model for the whole world: road graph (traffic), walk graph (people), flyover/expressway heights,
+// spatial lookups, the railway line, and per-tile indexes used by the streaming city builder.
+export const DRIVE = new Set(['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary',
+  'secondary_link', 'tertiary', 'tertiary_link', 'unclassified', 'residential', 'living_street', 'service']);
 export const MAJOR = new Set(['trunk', 'primary', 'secondary', 'tertiary']);
+const ELEV = new Set(['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'construction']);
 export const SLOPE = 0.065;
 
-export async function loadMap(url) {
-  const d = await (await fetch(url)).json();
-  return new CityMap(d);
+export async function loadMap(base) {
+  const [meta, roads] = await Promise.all([fetch(base + 'meta.json').then((r) => r.json()), fetch(base + 'roads.json').then((r) => r.json())]);
+  return new CityMap({ ...meta, ...roads }, base);
+}
+
+// tiny binary heap keyed by f(x)
+class Heap {
+  constructor(f) { this.a = []; this.f = f; }
+  push(x) { const a = this.a; a.push(x); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (this.f(a[p]) <= this.f(a[i])) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop();
+    if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && this.f(a[l]) < this.f(a[m])) m = l; if (r < a.length && this.f(a[r]) < this.f(a[m])) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } }
+    return top;
+  }
+  get size() { return this.a.length; }
 }
 
 export class CityMap {
-  constructor(d) {
-    this.half = d.half; this.pois = d.pois; this.buildings = d.buildings; this.areas = d.areas;
+  constructor(d, base = '') {
+    this.base = base; this.origin = d.origin; this.half = d.half; this.TILE = d.tile || 400; this.pois = d.pois || []; this.areas = d.areas || [];
+    this.tileList = d.tiles || [];
     this.nodes = d.nodes.map(([x, z]) => ({ x, z, y: 0, use: 0 }));
-    // pedestrian/foot bridges are tiny; drop them so they don't become floating strips
     this.roads = d.roads.filter((r) => !(r.b && (r.t === 'footway' || r.t === 'pedestrian')));
-    const ELEV = new Set(['trunk', 'primary', 'primary_link', 'secondary', 'construction']);
     for (const r of this.roads) { r.elev = !!r.b && ELEV.has(r.t); for (const i of r.nd) this.nodes[i].use++; }
     this.computeHeights();
     for (const r of this.roads) r.pts = r.nd.map((i) => this.nodes[i]);
-    this.rails = d.rails.map((r) => ({ svc: r.svc, pts: r.nd.map((i) => this.nodes[i]) }));
+    this.rails = (d.rails || []).map((r) => ({ k: r.k || 'rail', svc: r.svc, elev: !!r.b && r.k !== 'rail', n: r.n, pts: r.nd.map((i) => this.nodes[i]) }));
+    this.aero = (d.aero || []).map((a) => ({ ...a, pts: a.nd.map((i) => this.nodes[i]) }));
     this.drive = this.graph((r) => DRIVE.has(r.t));
-    this.walk = this.graph((r) => !r.elev && r.t !== 'construction');
+    this.walk = this.graph((r) => !r.elev && r.t !== 'construction' && !r.t.startsWith('motorway'));
     this.buildIndex();
     this.buildRailLine();
+    this.buildTileIndex();
   }
 
   computeHeights() {
-    const H = (r) => (r.t === 'construction' ? 15 : r.l >= 2 ? 13 : 7.5);
+    const H = (r) => (r.t === 'construction' || r.t.startsWith('motorway') ? 15 : r.l >= 2 ? 13 : 7.5);
     const hmax = new Map(), ground = new Set(), adj = new Map();
     for (const r of this.roads) {
       if (!r.elev) { for (const i of r.nd) ground.add(i); continue; }
@@ -44,21 +58,19 @@ export class CityMap {
     }
     const h = new Map();
     for (const [i, m] of hmax) h.set(i, ground.has(i) ? 0 : m);
-    // relax: h(v) = min(h0(v), h(u) + slope * dist)  -> ramps that rise at SLOPE until the deck height
-    const queue = [...h.keys()].sort((a, b) => h.get(a) - h.get(b));
-    const done = new Set();
-    while (queue.length) {
-      queue.sort((a, b) => h.get(a) - h.get(b));
-      const u = queue.shift(); if (done.has(u)) continue; done.add(u);
+    // h(v) = min(h0(v), h(u) + slope * dist): ramps rise at SLOPE up to the deck height
+    const heap = new Heap((i) => h.get(i)), done = new Set();
+    for (const i of h.keys()) heap.push(i);
+    while (heap.size) {
+      const u = heap.pop(); if (done.has(u)) continue; done.add(u);
       for (const [v, l] of adj.get(u) || []) {
         const nh = h.get(u) + SLOPE * l;
-        if (nh < h.get(v)) { h.set(v, nh); queue.push(v); }
+        if (nh < h.get(v)) { h.set(v, nh); heap.push(v); }
       }
     }
     for (const [i, v] of h) this.nodes[i].y = v;
   }
 
-  // split roads into edges between junctions; out[node] = list of {e, dir} you can leave by
   graph(filter) {
     const cnt = new Map();
     const rs = this.roads.filter(filter);
@@ -69,23 +81,27 @@ export class CityMap {
       let st = 0;
       for (let k = 1; k < r.nd.length; k++) {
         if (k < r.nd.length - 1 && cnt.get(r.nd[k]) < 2) continue;
-        const ids = r.nd.slice(st, k + 1);
-        const pts = ids.map((i) => this.nodes[i]);
-        const cum = [0];
+        const ids = r.nd.slice(st, k + 1), pts = ids.map((i) => this.nodes[i]), cum = [0];
         for (let q = 1; q < pts.length; q++) cum.push(cum[q - 1] + Math.hypot(pts[q].x - pts[q - 1].x, pts[q].z - pts[q - 1].z));
         const e = { id: edges.length, a: ids[0], b: ids[ids.length - 1], pts, cum, len: cum[cum.length - 1], r, w: r.w, oneway: !!r.o };
-        if (e.len > 0.5) {
-          edges.push(e);
-          addOut(e.a, { e, dir: 1 });
-          if (!e.oneway) addOut(e.b, { e, dir: -1 });
-        }
+        if (e.len > 0.5) { edges.push(e); addOut(e.a, { e, dir: 1 }); if (!e.oneway) addOut(e.b, { e, dir: -1 }); }
         st = k;
       }
     }
-    return { edges, out };
+    // spatial grid of edges (100 m) for spawning near the player
+    const grid = new Map();
+    for (const e of edges) {
+      const m = e.pts[e.pts.length >> 1], k = Math.floor(m.x / 100) * 100000 + Math.floor(m.z / 100);
+      if (!grid.has(k)) grid.set(k, []); grid.get(k).push(e);
+    }
+    return { edges, out, grid };
   }
 
-  // position on an edge. s = distance travelled in direction dir. writes into o {x,y,z,dx,dz}
+  // lat/lon -> local metres (same projection as tools/build_world.py)
+  toXZ(lat, lon) {
+    const [lat0, lon0] = this.origin, KX = 111320 * Math.cos((lat0 * Math.PI) / 180);
+    return { x: (lon - lon0) * KX, z: -(lat - lat0) * 110540 };
+  }
   sample(e, s, dir, o) {
     let u = dir > 0 ? s : e.len - s;
     u = Math.max(0, Math.min(e.len, u));
@@ -111,20 +127,13 @@ export class CityMap {
       const a = r.pts[k - 1], b = r.pts[k];
       put({ ax: a.x, az: a.z, ay: a.y, bx: b.x, bz: b.z, by: b.y, w: r.w, r });
     }
-    this.edgeGrid = new Map();
-    for (const e of this.drive.edges) {
-      const m = e.pts[e.pts.length >> 1], k = Math.floor(m.x / 100) * 100000 + Math.floor(m.z / 100);
-      if (!this.edgeGrid.has(k)) this.edgeGrid.set(k, []); this.edgeGrid.get(k).push(e);
-    }
   }
   segsNear(x, z) { return this.segGrid.get(Math.floor(x / this.C) * 100000 + Math.floor(z / this.C)) || []; }
   static proj(s, x, z) {
     const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1;
     const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2));
-    const px = s.ax + dx * t, pz = s.az + dz * t;
-    return [Math.hypot(x - px, z - pz), t];
+    return [Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t)), t];
   }
-  // nearest ground road: {d (distance minus half width), seg}
   nearestRoad(x, z, groundOnly = true) {
     let best = null, bd = 1e9;
     for (const s of this.segsNear(x, z)) {
@@ -135,7 +144,6 @@ export class CityMap {
     }
     return best ? { d: bd, seg: best } : null;
   }
-  // height of an elevated deck under (x,z) close to current height y, else null
   deckAt(x, z, y) {
     let best = null;
     for (const s of this.segsNear(x, z)) {
@@ -147,62 +155,80 @@ export class CityMap {
     }
     return best;
   }
-  edgesNear(x, z, r) {
-    const out = [], R = Math.ceil(r / 100);
-    const ci = Math.floor(x / 100), cj = Math.floor(z / 100);
-    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
-      const l = this.edgeGrid.get((ci + i) * 100000 + cj + j); if (l) out.push(...l);
-    }
+  edgesNear(x, z, r, g = this.drive) {
+    const out = [], R = Math.ceil(r / 100), ci = Math.floor(x / 100), cj = Math.floor(z / 100);
+    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const l = g.grid.get((ci + i) * 100000 + cj + j); if (l) out.push(...l); }
     return out;
   }
 
   buildRailLine() {
-    // join mainline rail ways into chains, keep the longest as the train route
-    const ways = this.rails.filter((r) => !r.svc).map((r) => r.pts.slice());
-    const chains = [];
-    while (ways.length) {
-      let c = ways.pop(), grown = true;
-      while (grown) {
-        grown = false;
-        for (let i = 0; i < ways.length; i++) {
-          const w = ways[i], h = c[0], t = c[c.length - 1];
-          if (w[0] === t) c = c.concat(w.slice(1));
-          else if (w[w.length - 1] === t) c = c.concat(w.slice(0, -1).reverse());
-          else if (w[w.length - 1] === h) c = w.slice(0, -1).concat(c);
-          else if (w[0] === h) c = w.slice(1).reverse().concat(c);
-          else continue;
-          ways.splice(i, 1); grown = true; break;
+    const ways = this.rails.filter((r) => r.k === 'rail' && !r.svc).map((r) => r.pts.slice());
+    const ends = new Map(); // endpoint node -> way indices, for fast chaining
+    const chains = [], used = new Set();
+    ways.forEach((w, i) => { for (const p of [w[0], w[w.length - 1]]) { if (!ends.has(p)) ends.set(p, []); ends.get(p).push(i); } });
+    for (let i = 0; i < ways.length; i++) {
+      if (used.has(i)) continue;
+      used.add(i); let c = ways[i].slice();
+      for (let grow = true; grow;) {
+        grow = false;
+        for (const end of [c[c.length - 1], c[0]]) {
+          const j = (ends.get(end) || []).find((k) => !used.has(k)); if (j === undefined) continue;
+          used.add(j); let w = ways[j];
+          if (end === c[c.length - 1]) c = c.concat(w[0] === end ? w.slice(1) : w.slice(0, -1).reverse());
+          else c = (w[w.length - 1] === end ? w.slice(0, -1) : w.slice(1).reverse()).concat(c);
+          grow = true; break;
         }
       }
       chains.push(c);
     }
-    const len = (c) => c.reduce((s, p, i) => (i ? s + Math.hypot(p.x - c[i - 1].x, p.z - c[i - 1].z) : 0), 0);
-    chains.sort((a, b) => len(b) - len(a));
-    // keep the longest stretch that lies inside the map area
     const lim = (p) => Math.abs(p.x) < this.half[0] + 150 && Math.abs(p.z) < this.half[1] + 150;
-    let pts = [], run = [];
-    for (const p of chains[0] || []) { if (lim(p)) run.push(p); else { if (run.length > pts.length) pts = run; run = []; } }
-    if (run.length > pts.length) pts = run;
+    const len = (c) => c.reduce((s, p, i) => (i ? s + Math.hypot(p.x - c[i - 1].x, p.z - c[i - 1].z) : 0), 0);
+    let pts = [];
+    for (const c of chains) {
+      let run = [];
+      for (const p of c) { if (lim(p)) run.push(p); else { if (len(run) > len(pts)) pts = run; run = []; } }
+      if (len(run) > len(pts)) pts = run;
+    }
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
-    this.railLine = { pts, cum, len: cum[cum.length - 1] || 0, a: pts[0], b: pts[pts.length - 1] };
-    // level crossings: rail line x ground roads
+    this.railLine = { pts, cum, len: cum[cum.length - 1] || 0 };
+    // level crossings: rail line x ground roads (via the segment grid)
     this.crossings = [];
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i];
-      for (const r of this.roads) {
-        if (r.elev || !(DRIVE.has(r.t) || r.t === 'pedestrian')) continue;
-        for (let k = 1; k < r.pts.length; k++) {
-          const c = r.pts[k - 1], d = r.pts[k];
-          const hit = segX(a, b, c, d);
-          if (!hit) continue;
-          const x = a.x + (b.x - a.x) * hit[0], z = a.z + (b.z - a.z) * hit[0];
-          if (this.crossings.some((q) => Math.hypot(q.x - x, q.z - z) < 12)) continue;
-          const L = Math.hypot(d.x - c.x, d.z - c.z);
-          this.crossings.push({ x, z, s: cum[i - 1] + hit[0] * (cum[i] - cum[i - 1]), road: r, rdx: (d.x - c.x) / L, rdz: (d.z - c.z) / L, closed: false, amt: 1 });
-        }
+      const seen = new Set();
+      for (const p of [a, b, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }]) for (const s of this.segsNear(p.x, p.z)) {
+        if (seen.has(s) || s.r.elev || !(DRIVE.has(s.r.t) || s.r.t === 'pedestrian')) continue; seen.add(s);
+        const hit = segX(a, b, { x: s.ax, z: s.az }, { x: s.bx, z: s.bz });
+        if (!hit) continue;
+        const x = a.x + (b.x - a.x) * hit[0], z = a.z + (b.z - a.z) * hit[0];
+        if (this.crossings.some((q) => Math.hypot(q.x - x, q.z - z) < 12)) continue;
+        const L = Math.hypot(s.bx - s.ax, s.bz - s.az);
+        this.crossings.push({ x, z, s: cum[i - 1] + hit[0] * (cum[i] - cum[i - 1]), road: s.r, rdx: (s.bx - s.ax) / L, rdz: (s.bz - s.az) / L, closed: false, amt: 1, booms: [] });
       }
     }
+  }
+
+  // which roads / rails / runways touch each tile (streaming)
+  buildTileIndex() {
+    const T = this.TILE, idx = new Map();
+    const add = (key, kind, item) => { if (!idx.has(key)) idx.set(key, { roads: new Set(), rails: new Set(), aero: new Set() }); idx.get(key)[kind].add(item); };
+    const walk = (pts, kind, item) => {
+      for (let k = 0; k < pts.length; k++) {
+        const p = pts[k], q = pts[Math.min(k + 1, pts.length - 1)];
+        const L = Math.hypot(q.x - p.x, q.z - p.z), n = Math.max(1, Math.ceil(L / (T / 2)));
+        for (let s = 0; s <= n; s++) { const x = p.x + ((q.x - p.x) * s) / n, z = p.z + ((q.z - p.z) * s) / n; add(Math.floor(x / T) + ',' + Math.floor(z / T), kind, item); }
+      }
+    };
+    for (const r of this.roads) walk(r.pts, 'roads', r);
+    for (const r of this.rails) walk(r.pts, 'rails', r);
+    for (const a of this.aero) walk(a.pts, 'aero', a);
+    this.tileIdx = idx;
+  }
+  tileContent(i, j) { return this.tileIdx.get(i + ',' + j) || { roads: new Set(), rails: new Set(), aero: new Set() }; }
+  async loadTile(i, j) {
+    if (!this.tileList.some((t) => t[0] === i && t[1] === j)) return { b: [], a: [] };
+    try { return await (await fetch(`${this.base}t/${i}_${j}.json`)).json(); } catch { return { b: [], a: [] }; }
   }
 }
 function segX(a, b, c, d) {

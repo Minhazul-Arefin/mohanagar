@@ -1,14 +1,21 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { loadMap, MAJOR } from './map.js';
-import { buildCity } from './city.js';
+import { createCity } from './city.js';
 import { Traffic, VMAT, LIGHT_MAT } from './traffic.js';
 import { People, PMAT } from './people.js';
 import { Train } from './train.js';
 import { Sound } from './sound.js';
 import { Minimap } from './minimap.js';
 import { Player } from './player.js';
+import { createLandmarks } from './landmarks.js';
+import { Nav, BigMap } from './nav.js';
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -29,6 +36,31 @@ renderer.toneMappingExposure = 0.78;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.15, 1500);
 camera.rotation.order = 'YXZ';
+
+// ---------- cinematic post-processing (High quality only) ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.3, 0.6, 0.85);
+composer.addPass(bloom);
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uSat: { value: 1.08 }, uContrast: { value: 1.06 }, uTint: { value: new THREE.Color(1.03, 1.0, 0.94) }, uVig: { value: 0.32 }, uGrain: { value: 0.025 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uSat, uContrast, uVig, uGrain; uniform vec3 uTint; varying vec2 vUv;
+    void main(){
+      vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, uSat);                      // saturation
+      c = max(vec3(0.0), (c - 0.18) * uContrast + 0.18); // contrast around mid-grey (linear)
+      c *= uTint;                                     // warm dusty tint
+      float d = distance(vUv, vec2(0.5));
+      c *= 1.0 - uVig * smoothstep(0.35, 0.85, d);    // vignette
+      float n = fract(sin(dot(vUv * 1000.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453);
+      c += (n - 0.5) * uGrain * (0.4 + l);            // film grain
+      gl_FragColor = vec4(c, t.a);
+    }`,
+});
+composer.addPass(grade);
+composer.addPass(new OutputPass());
 
 // hazy Dhaka afternoon
 const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(215));
@@ -55,10 +87,13 @@ sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.05;
 scene.add(sun, sun.target);
 
 // ---------- world ----------
-await status('Loading Khilgaon map…');
-const map = await loadMap('data/khilgaon.json');
-await status('Building 9,700 buildings…');
-const city = buildCity(scene, renderer, map);
+await status('Loading Dhaka map…');
+const map = await loadMap('data/world/');
+await status('Preparing the city…');
+const city = createCity(scene, renderer, map);
+const st = startSpot();
+const SX = +(Q.get('x') ?? st.x), SZ = +(Q.get('z') ?? st.z);
+await city.preload(SX, SZ, 480, (n, total) => status(`Building Dhaka… ${n} / ${total} blocks`));
 const sound = new Sound();
 const train = new Train(scene, map, sound);
 // models made in Blender (tools/blender/*.py)
@@ -82,11 +117,25 @@ for (const [name, files] of [['cng', ['cng_hd', 'cng']], ['rickshaw', ['rickshaw
     assets[name] = g.scene;
   } catch (e) { console.warn('model missing, using built-in', name, e); }
 }
+// player body (Mixamo-rigged character, animated in code)
+try { assets.jack = (await new GLTFLoader().loadAsync('assets/models/jack.glb')).scene; } catch (e) { console.warn('player model missing', e); }
 const traffic = new Traffic(scene, map, sound, { assets });
+await status('Launching boats at Sadarghat…');
+const landmarks = createLandmarks(scene, map, city);
 const people = new People(scene, map, { count: 110 });
-const minimap = new Minimap($('minimap'), map);
+const minimap = new Minimap($('minimap'), map, city);
 const labels = map.pois.filter((p) => /marketplace|place_of_worship|school|college|park|playground|police|hospital|community_centre|bus_station/.test(p.a || ''));
 labels.push({ n: 'Khilgaon Flyover', ...flyoverMid() });
+// neighbourhoods (shown on the HUD and minimap)
+const DISTRICTS = [
+  ['Hazrat Shahjalal Airport', 23.8433, 90.3978], ['Dhaka Cantonment', 23.8223, 90.3958], ['Bashundhara', 23.8135, 90.4320],
+  ['Baridhara', 23.8005, 90.4219], ['Gulshan 2', 23.7949, 90.4143], ['Banani', 23.7937, 90.4044], ['Gulshan 1', 23.7806, 90.4167],
+  ['Badda', 23.7805, 90.4265], ['Mohakhali', 23.7781, 90.3990], ['Tejgaon', 23.7610, 90.3930], ['Hatirjheel', 23.7570, 90.4060],
+  ['Rampura', 23.7612, 90.4210], ['Moghbazar', 23.7490, 90.4040], ['Malibagh', 23.7480, 90.4140], ['Khilgaon', 23.7506, 90.4233],
+  ['Shantinagar', 23.7390, 90.4130], ['Shahbag', 23.7385, 90.3955], ['Motijheel', 23.7330, 90.4180], ['Kamalapur', 23.7320, 90.4260],
+  ['Gulistan', 23.7255, 90.4120], ['Lalbagh', 23.7190, 90.3880], ['Puran Dhaka', 23.7160, 90.4040], ['Sadarghat', 23.7060, 90.4095],
+].map(([n, lat, lon]) => ({ n, district: true, ...map.toXZ(lat, lon) }));
+labels.unshift(...DISTRICTS);
 
 function flyoverMid() {
   const r = map.roads.filter((r) => r.n === 'Khilgaon Flyover');
@@ -116,9 +165,9 @@ function startSpot() {
 
 // ---------- time of day (T) and quality (Q) ----------
 const TIMES = [
-  { name: 'Day', elev: 38, az: 215, sun: '#ffe7c4', sunI: 2.6, hemi: 0.65, hemiSky: '#dfe6ee', env: 0.4, fog: '#c8c9c4', near: 25, far: 360, exp: 0.78, night: 0, turb: 14 },
-  { name: 'Evening', elev: 7, az: 250, sun: '#ffa860', sunI: 1.7, hemi: 0.45, hemiSky: '#e8c8b0', env: 0.25, fog: '#c9a98e', near: 20, far: 320, exp: 0.85, night: 0.45, turb: 18 },
-  { name: 'Night', elev: -12, az: 250, sun: '#8fa6d8', sunI: 0.12, hemi: 0.32, hemiSky: '#4a5a80', env: 0.05, fog: '#1b2030', near: 15, far: 260, exp: 1.0, night: 1, turb: 10 },
+  { name: 'Day', bloom: 0.25, tint: [1.03, 1.0, 0.94], elev: 38, az: 215, sun: '#ffe7c4', sunI: 2.6, hemi: 0.65, hemiSky: '#dfe6ee', env: 0.4, fog: '#c8c9c4', near: 25, far: 360, exp: 0.78, night: 0, turb: 14 },
+  { name: 'Evening', bloom: 0.45, tint: [1.08, 0.97, 0.86], elev: 7, az: 250, sun: '#ffa860', sunI: 1.7, hemi: 0.45, hemiSky: '#e8c8b0', env: 0.25, fog: '#c9a98e', near: 20, far: 320, exp: 0.85, night: 0.45, turb: 18 },
+  { name: 'Night', bloom: 0.95, tint: [0.95, 0.98, 1.08], elev: -12, az: 250, sun: '#8fa6d8', sunI: 0.12, hemi: 0.32, hemiSky: '#4a5a80', env: 0.05, fog: '#1b2030', near: 15, far: 260, exp: 1.0, night: 1, turb: 10 },
 ];
 let tod = Math.max(0, TIMES.findIndex((x) => x.name.toLowerCase() === (Q.get('time') || '').toLowerCase()));
 function setTime(i) {
@@ -128,13 +177,14 @@ function setTime(i) {
   sun.color.set(T.sun); sun.intensity = T.sunI; if (T.elev < 0) sunDir.set(0.3, 1, 0.2).normalize();
   hemi.intensity = T.hemi; hemi.color.set(T.hemiSky);
   const mats = new Set([VMAT, PMAT]);
-  for (const a of Object.values(assets)) a.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.add(m)); });
+  for (const a of Object.values(assets)) if (a) a.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.add(m)); });
   scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.add(m)); });
   mats.forEach((m) => { if ('envMapIntensity' in m) m.envMapIntensity = T.env; });
   scene.fog.color.set(T.fog); scene.fog.near = T.near; scene.fog.far = T.far;
   renderer.toneMappingExposure = T.exp;
   sky.visible = T.elev > -5; scene.background = sky.visible ? null : new THREE.Color(T.fog);
   city.setNight(T.night);
+  bloom.strength = T.bloom; grade.uniforms.uTint.value.setRGB(...T.tint);
   LIGHT_MAT.visible = T.night > 0.3; LIGHT_MAT.opacity = T.night;
   $('tod').textContent = T.name;
 }
@@ -142,7 +192,7 @@ let low = false;
 try { low = localStorage.getItem('khilgaon-low') === '1'; } catch {}
 function setQuality(l) {
   low = l;
-  renderer.setPixelRatio(low ? 1 : Math.min(devicePixelRatio, 1.75));
+  renderer.setPixelRatio(low ? 1 : Math.min(devicePixelRatio, 1.75)); composer.setPixelRatio(renderer.getPixelRatio());
   renderer.shadowMap.enabled = !low; sun.castShadow = !low;
   scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
   traffic.count = low ? 90 : 150; people.count = low ? 60 : 110;
@@ -157,21 +207,45 @@ addEventListener('keydown', (e) => {
 setTime(tod); setQuality(low || Q.get('quality') === 'low');
 
 // ---------- player ----------
-const st = startSpot();
 const keys = {};
 let started = false, dragging = false;
+let bigmap = { open: false, toggle() {}, draw() {} }; // replaced once the map UI is ready
 const player = new Player({
-  scene, camera, city, map, traffic, people, train, sound, keys,
-  x: +(Q.get('x') ?? st.x), z: +(Q.get('z') ?? st.z), y: +(Q.get('y') ?? 0.2),
+  scene, camera, city, map, traffic, people, train, sound, keys, inWater: landmarks.inWater, body: assets.jack,
+  x: SX, z: SZ, y: +(Q.get('y') ?? 0.2),
   yaw: Q.has('yaw') ? +Q.get('yaw') : Math.atan2(-(st.look.x - st.x), -(st.look.z - st.z)),
 });
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
-  if (e.code === 'KeyM') $('mute').textContent = sound.toggleMute() ? '🔇 muted' : '';
+  if (e.code === 'KeyN') $('mute').textContent = sound.toggleMute() ? '🔇 muted' : '';
+  if (e.code === 'KeyM' && started) bigmap.toggle();
+  if (bigmap.open) return;
   if (e.code === 'Space') e.preventDefault();
-  if (started && !e.repeat) player.key(e.code);
+  if (started && !e.repeat && !bigmap.open) player.key(e.code);
 });
 addEventListener('keyup', (e) => (keys[e.code] = false));
+
+// ---------- navigation: GPS route + full map + taxi ----------
+const nav = new Nav(map);
+let travelling = false;
+async function taxi(x, z, name) {
+  if (travelling) return;
+  travelling = true;
+  if (player.mode !== 'walk') player.leave(player.mode === 'drive');
+  const n = nav.nearestNode(x, z), p = n != null ? map.nodes[n] : { x, z };
+  const nr = map.nearestRoad(p.x, p.z), w = nr ? nr.seg.w / 2 + 1.5 : 0;
+  const tx = p.x + w, tz = p.z;
+  const ld = document.createElement('div'); ld.id = 'loading'; ld.textContent = `🚕 Taking a taxi to ${name}…`; document.body.appendChild(ld);
+  await city.preload(tx, tz, 380, (k, total) => { ld.textContent = `🚕 Taking a taxi to ${name}… ${k}/${total}`; return new Promise((r) => setTimeout(r, 0)); });
+  player.pos.set(tx, 0.2, tz); player.vy = 0;
+  ld.remove(); travelling = false;
+  if (Math.hypot(nav.dest?.x - x, nav.dest?.z - z) < 1) nav.setDestination(name, x, z, tx, tz);
+}
+bigmap = new BigMap($('bigmap'), map, city, nav, {
+  onTaxi: taxi,
+  getPlayer: () => ({ x: player.pos.x, z: player.pos.z, yaw: player.yaw }),
+});
+if (Q.get('goto')) { const l = nav.landmarks.find((l) => l.n.toLowerCase().includes(Q.get('goto').toLowerCase())); if (l) nav.setDestination(l.n, l.x, l.z, player.pos.x, player.pos.z); }
 const canvas = renderer.domElement;
 $('overlay').addEventListener('click', () => {
   started = true; $('overlay').classList.add('hidden'); sound.init();
@@ -182,16 +256,18 @@ addEventListener('mouseup', () => (dragging = false));
 addEventListener('mousemove', (e) => {
   if (started && (document.pointerLockElement === canvas || dragging)) player.look(e.movementX, e.movementY);
 });
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 
 function whereAmI(x, z, y) {
+  let dist = null, bd = 1e9;
+  for (const d of DISTRICTS) { const k = Math.hypot(d.x - x, d.z - z); if (k < bd) { bd = k; dist = d.n; } }
   const deck = map.deckAt(x, z, y);
-  if (deck && y > 1) return 'on ' + (deck.s.r.n || 'the flyover');
+  if (deck && y > 1) return dist + ' · on ' + (deck.s.r.n || 'the flyover');
   const nr = map.nearestRoad(x, z);
   const road = nr && nr.d < 4 && nr.seg.r.n ? nr.seg.r.n : null;
-  let place = null, best = 120;
-  for (const pl of labels) { const d = Math.hypot(pl.x - x, pl.z - z); if (d < best) { best = d; place = pl.n; } }
-  return [road, place && 'near ' + place].filter(Boolean).join(' · ') || 'Khilgaon backstreets';
+  let place = null, best = 90;
+  for (const pl of labels) { if (pl.district) continue; const d = Math.hypot(pl.x - x, pl.z - z); if (d < best) { best = d; place = pl.n; } }
+  return [dist, road, place && 'near ' + place].filter(Boolean).join(' · ');
 }
 
 // ---------- loop ----------
@@ -221,21 +297,34 @@ function step(dt) {
   city.update(dt, train);
   traffic.update(dt, t, player.pos, [player.pos, ...people.list.map((n) => ({ x: n.x, z: n.z, y: n.group.position.y }))], city.gates);
   people.update(dt, t, player.pos, traffic, city.gates);
+  landmarks.update(dt, t);
 }
 function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);
   step(dt);
-  player.update(dt, started);
+  player.update(dt, started && !bigmap.open && !travelling);
+  city.stream(player.pos.x, player.pos.z, low ? 3 : 5);
   sound.setListener(player.pos.x, player.pos.z, -Math.sin(player.yaw), -Math.cos(player.yaw));
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);
-  minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels);
+  minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels, dt, nav);
+  const g = nav.update(dt, player.pos.x, player.pos.z), gps = $('gps');
+  if (g && g.arrived) { gps.style.display = 'flex'; gps.querySelector('.txt').textContent = `✅ Arrived: ${g.arrived}`; gps.querySelector('.arrow').style.display = 'none'; setTimeout(() => { if (!nav.dest) gps.style.display = 'none'; }, 4000); }
+  else if (g) {
+    gps.style.display = 'flex'; const ar = gps.querySelector('.arrow'); ar.style.display = 'inline-block';
+    const dx = g.tx - player.pos.x, dz = g.tz - player.pos.z, fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const ang = Math.atan2(dx * -fz + dz * fx, dx * fx + dz * fz);
+    ar.style.transform = `rotate(${ang}rad)`;
+    gps.querySelector('.txt').textContent = `${g.name} · ${g.dist > 1000 ? (g.dist / 1000).toFixed(1) + ' km' : Math.round(g.dist) + ' m'}`;
+  } else if (!gps.textContent.includes('Arrived')) gps.style.display = 'none';
+  if (bigmap.open && (hudT <= 0.05)) bigmap.draw();
   if ((hudT -= dt) <= 0) {
     hudT = 0.3;
     $('where').textContent = '📍 ' + whereAmI(player.pos.x, player.pos.z, player.pos.y) + (train.active ? ' · 🚆 train coming' : '');
     const h = player.hint(); $('action').textContent = h; $('action').style.display = h ? 'block' : 'none';
   }
-  renderer.render(scene, camera);
+  if (low) renderer.render(scene, camera);
+  else { grade.uniforms.uTime.value = t % 100; composer.render(dt); }
 }
 frame();
 window.__game = { scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };

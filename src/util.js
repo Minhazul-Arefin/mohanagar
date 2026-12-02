@@ -1,12 +1,12 @@
-export function mulberry32(a) {
-  return function () {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+// Seeded random numbers. City tiles reseed before building so a tile looks the same every time it streams in.
+let state = 20261201;
+export function seed(n) { state = (n | 0) ^ 0x5bd1e995; }
+export function rng() {
+  state |= 0; state = (state + 0x6d2b79f5) | 0;
+  let t = Math.imul(state ^ (state >>> 15), 1 | state);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
-export const rng = mulberry32(20261201);
 export const rand = (a, b) => a + rng() * (b - a);
 export const randi = (a, b) => a + Math.floor(rng() * (b - a));
 export const pick = (arr) => arr[Math.floor(rng() * arr.length)];

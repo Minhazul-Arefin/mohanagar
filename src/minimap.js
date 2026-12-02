@@ -1,55 +1,79 @@
-// Round minimap from the real map (north up = -z). Base layer is pre-rendered once.
+// Round minimap (north up = -z). The area around the player is redrawn into an offscreen canvas
+// now and then (roads, buildings, water, parks); vehicles, train and the arrow are drawn every frame.
 import { MAJOR } from './map.js';
 
 const VCOL = { car: '#ffffff', bus: '#e53935', cng: '#2e9e44', rickshaw: '#f9a825', bike: '#90caf9' };
-const PPM = 1; // base pixels per metre
+const AREA = { water: '#8fb8cf', grass: '#a9c98f', pitch: '#b8d49a', military: '#b9c4a2', aerodrome: '#d3d6c0', apron: '#c2bfb8' };
 
 export class Minimap {
-  constructor(canvas, map) {
-    this.cv = canvas; this.x = canvas.getContext('2d'); this.map = map; this.S = 1.3;
-    const [hx, hz] = map.half, pad = 200;
-    this.ox = -hx - pad; this.oz = -hz - pad;
-    const W = Math.ceil((2 * hx + 2 * pad) * PPM), H = Math.ceil((2 * hz + 2 * pad) * PPM);
-    const base = document.createElement('canvas'); base.width = W; base.height = H;
-    const c = base.getContext('2d');
-    c.fillStyle = '#e4dccb'; c.fillRect(0, 0, W, H);
-    const tx = (x) => (x - this.ox) * PPM, tz = (z) => (z - this.oz) * PPM;
-    const poly = (p, fill) => { c.beginPath(); for (let i = 0; i < p.length; i += 2) (i ? c.lineTo : c.moveTo).call(c, tx(p[i]), tz(p[i + 1])); c.closePath(); c.fillStyle = fill; c.fill(); };
-    for (const a of map.areas) poly(a.p, a.k === 'water' ? '#8fb8cf' : '#a9c98f');
-    for (const b of map.buildings) poly(b.p, b.k === 'mosque' ? '#9fd3b0' : '#cfc3ad');
-    const line = (pts, w, col, dash) => {
-      c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(tx(p.x), tz(p.z)) : c.moveTo(tx(p.x), tz(p.z))));
-      c.lineWidth = w * PPM; c.strokeStyle = col; c.lineCap = 'round'; c.lineJoin = 'round'; c.setLineDash(dash || []); c.stroke(); c.setLineDash([]);
-    };
-    for (const r of map.rails) line(r.pts, 2.5, '#8a8078', [6, 4]);
-    const order = (r) => (r.elev ? 3 : MAJOR.has(r.t) ? 2 : 1);
-    for (const r of [...map.roads].sort((a, b) => order(a) - order(b))) {
-      if (r.t === 'footway') continue;
-      if (r.elev) { line(r.pts, r.w + 2, '#8a5a2a'); line(r.pts, r.w, r.t === 'construction' ? '#c9c2b6' : '#f3b35b'); }
-      else line(r.pts, r.w, MAJOR.has(r.t) ? '#ffffff' : '#f6f1e6');
-    }
-    this.base = base;
+  constructor(canvas, map, city) {
+    this.cv = canvas; this.x = canvas.getContext('2d'); this.map = map; this.city = city; this.S = 1.3;
+    this.off = document.createElement('canvas'); this.off.width = this.off.height = Math.ceil(canvas.width * 1.8);
+    this.cx = null; this.cz = null; this.timer = 0;
   }
-  draw(px, pz, yaw, traffic, train, labels) {
+  refresh(px, pz) {
+    const c = this.off.getContext('2d'), W = this.off.width, S = this.S, R = W / 2 / S, map = this.map;
+    this.cx = px; this.cz = pz;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = '#e4dccb'; c.fillRect(0, 0, W, W);
+    c.setTransform(S, 0, 0, S, W / 2 - px * S, W / 2 - pz * S);
+    const poly = (P, fill) => { c.beginPath(); P.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z))); c.closePath(); c.fillStyle = fill; c.fill(); };
+    for (const a of this.city.bigAreas) {
+      if (a.x1 < px - R || a.x0 > px + R || a.z1 < pz - R || a.z0 > pz + R) continue;
+      poly(a.P, AREA[a.k] || AREA.grass);
+      for (const h of a.holes) poly(h, '#e4dccb');
+    }
+    for (const p of this.city.polysNear(px, pz, R)) poly(p.P, '#cfc3ad');
+    // roads from the segment grid
+    const segs = new Set(), C = map.C;
+    for (let i = Math.floor((px - R) / C); i <= Math.floor((px + R) / C); i++)
+      for (let j = Math.floor((pz - R) / C); j <= Math.floor((pz + R) / C); j++) for (const s of map.segGrid.get(i * 100000 + j) || []) segs.add(s);
+    const order = (s) => (s.r.elev ? 3 : MAJOR.has(s.r.t) ? 2 : 1);
+    c.lineCap = 'round';
+    for (const pass of [1, 2, 3]) for (const s of segs) {
+      if (order(s) !== pass || s.r.t === 'footway') continue;
+      c.beginPath(); c.moveTo(s.ax, s.az); c.lineTo(s.bx, s.bz);
+      if (s.r.elev) { c.lineWidth = s.w + 2; c.strokeStyle = '#8a5a2a'; c.stroke(); c.lineWidth = s.w; c.strokeStyle = s.r.t === 'construction' ? '#c9c2b6' : '#f3b35b'; }
+      else { c.lineWidth = s.w; c.strokeStyle = pass === 2 ? '#ffffff' : '#f6f1e6'; }
+      c.stroke();
+    }
+    c.setLineDash([6, 4]); c.strokeStyle = '#8a8078'; c.lineWidth = 2.5;
+    for (const r of map.rails) {
+      const p = r.pts; if (!p.some((q) => Math.abs(q.x - px) < R && Math.abs(q.z - pz) < R)) continue;
+      c.beginPath(); p.forEach((q, i) => (i ? c.lineTo(q.x, q.z) : c.moveTo(q.x, q.z))); c.stroke();
+    }
+    c.setLineDash([]);
+  }
+  draw(px, pz, yaw, traffic, train, labels, dt = 0.016, nav = null) {
+    this.timer -= dt;
+    if (this.cx === null || this.timer < 0 || Math.hypot(px - this.cx, pz - this.cz) > 60) { this.refresh(px, pz); this.timer = 1; }
     const x = this.x, W = this.cv.width, H = this.cv.height, S = this.S;
     x.save();
     x.clearRect(0, 0, W, H);
     x.beginPath(); x.arc(W / 2, H / 2, W / 2 - 2, 0, Math.PI * 2); x.clip();
-    x.fillStyle = '#e4dccb'; x.fillRect(0, 0, W, H);
+    x.drawImage(this.off, W / 2 - this.off.width / 2 + (this.cx - px) * S, H / 2 - this.off.height / 2 + (this.cz - pz) * S);
     x.translate(W / 2, H / 2); x.scale(S, S); x.translate(-px, -pz);
-    x.drawImage(this.base, this.ox, this.oz, this.base.width / PPM, this.base.height / PPM);
-    for (const v of traffic.vehicles) { x.fillStyle = VCOL[v.type]; x.fillRect(v.pos.x - 1.8, v.pos.z - 1.8, 3.6, 3.6); }
+    for (const v of traffic.vehicles) { x.fillStyle = VCOL[v.type] || '#fff'; x.fillRect(v.pos.x - 1.8, v.pos.z - 1.8, 3.6, 3.6); }
     if (train.active) for (const c of train.cars) { x.fillStyle = '#1f4e8c'; x.beginPath(); x.arc(c.x, c.z, 2.6, 0, 7); x.fill(); }
+    if (nav) {
+      nav.drawRoute(x, 5 / S);
+      if (nav.dest) { // destination marker, clamped to the rim
+        let dx = (nav.dest.x - px) * S, dz = (nav.dest.z - pz) * S; const d = Math.hypot(dx, dz), R = W / 2 - 14;
+        if (d > R) { dx *= R / d; dz *= R / d; }
+        x.fillStyle = '#d63af9'; x.strokeStyle = '#fff'; x.lineWidth = 2.5 / S; x.beginPath(); x.arc(px + dx / S, pz + dz / S, 7 / S, 0, 7); x.fill(); x.stroke();
+      }
+    }
     x.restore();
     x.save();
-    x.font = '600 16px system-ui, sans-serif'; x.textAlign = 'center';
+    x.textAlign = 'center';
     let n = 0;
     for (const p of labels) {
       const sx = W / 2 + (p.x - px) * S, sy = H / 2 + (p.z - pz) * S;
       if (Math.hypot(sx - W / 2, sy - H / 2) > W / 2 - 34) continue;
+      x.font = p.district ? '800 19px system-ui, sans-serif' : '600 15px system-ui, sans-serif';
       x.lineWidth = 4; x.strokeStyle = 'rgba(255,255,255,0.9)'; x.strokeText(p.n, sx, sy);
-      x.fillStyle = '#3a3026'; x.fillText(p.n, sx, sy);
-      if (++n > 6) break;
+      x.fillStyle = p.district ? '#1d3557' : '#3a3026'; x.fillText(p.n, sx, sy);
+      if (++n > 7) break;
     }
     x.translate(W / 2, H / 2);
     x.rotate(Math.atan2(-Math.cos(yaw), -Math.sin(yaw)));

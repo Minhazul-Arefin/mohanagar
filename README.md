@@ -1,12 +1,12 @@
 # মহানগর · Mohanagar
 
 An open-world browser game set in Dhaka, Bangladesh, built with [three.js](https://threejs.org).
-Early prototype: walk around a real map of **Khilgaon** — the Khilgaon Flyover, Taltola Market, the rail gate — with traffic (CNGs, rickshaws, buses), people, trains and a day/night cycle.
+Early prototype: a real map of Dhaka from **Hazrat Shahjalal Airport to Sadarghat** — Cantonment, Banani, Gulshan, Baridhara, Sher-e-Bangla Nagar (Sangsad Bhaban), Hatirjheel, Khilgaon, Motijheel and Puran Dhaka — with 230,000 buildings streamed in as you move, flyovers and the elevated expressway, the metro viaduct, trains, the Buriganga with launches and boats, airliners at the airport, traffic you can drive or ride, people, GPS navigation and a day/night cycle.
 
 **Play:** https://minhazul-arefin.github.io/mohanagar/
 
 ## Controls
-`W A S D` walk · `Shift` run · `Space` jump · mouse to look · `T` day / evening / night · `Q` low quality · `M` mute
+`W A S D` walk / drive · `Shift` run · `Space` jump / handbrake · mouse to look · `F` drive any vehicle · `G` ride as passenger · `H` horn · `V` first/third person · `M` map, GPS & taxi · `T` day / evening / night · `Q` low quality · `N` mute
 
 ## Run locally
 ```bash
@@ -16,12 +16,12 @@ then open http://localhost:9000
 
 ## Project layout
 - `src/` — game code (map loader, city builder, traffic, people, train, lighting)
-- `data/khilgaon.json` — map data converted from OpenStreetMap (`tools/fetch_osm.py`)
+- `data/world/` — map data cut from the OpenStreetMap Bangladesh extract by `tools/build_world.py` (roads + 400 m building tiles)
 - `tools/blender/` — Blender scripts that generate and optimise 3D models (`.glb`)
 - `assets/models/` — game-ready models
 
 ## Roadmap
-Gulshan, Banani, Baridhara, Cantonment, Motijheel, Hazrat Shahjalal Airport and a river port at Sadarghat · enterable buildings · driving · missions and story.
+Better NPC and vehicle models · enterable buildings · missions and story · Cantonment base · planes and ships you can use.
 
 ## Credits
 See [CREDITS.md](CREDITS.md) for full credits.

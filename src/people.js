@@ -37,12 +37,10 @@ export class People {
     return { off: e.w / 2 - rand(0.3, 0.7), y: 0.07 };
   }
   spawn(px, pz, minR, maxR) {
-    const W = this.map.walk.edges;
+    const W = this.map.edgesNear(px, pz, maxR, this.map.walk);
+    if (!W.length) return;
     for (let t = 0; t < 30; t++) {
       const e = W[Math.floor(rng() * W.length)];
-      // cheap reject far edges
-      const m = e.pts[e.pts.length >> 1];
-      if (Math.abs(m.x - px) > maxR + e.len || Math.abs(m.z - pz) > maxR + e.len) continue;
       const dir = rng() < 0.5 ? 1 : -1, s = rand(0, e.len), side = rng() < 0.5 ? 1 : -1;
       const o = this.map.sample(e, s, dir, this.o);
       const d = Math.hypot(o.x - px, o.z - pz);

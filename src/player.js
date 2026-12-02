@@ -11,6 +11,40 @@ const DRIVE = {
   rickshaw: { max: 7.5, acc: 1.6, turn: 1.6, cam: 6, h: 2.0 },
   bike: { max: 24, acc: 6.5, turn: 2.3, cam: 5, h: 1.5 },
 };
+// Procedural animation for a Mixamo-rigged body (axes measured from the rig; see tools/blender/character.py)
+class Rig {
+  constructor(src) {
+    this.root = new THREE.Group();
+    const m = src; m.rotation.x = Math.PI / 2; // the export lies on its back: stand it up
+    this.root.add(m);
+    m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    const find = (n) => { let r = null; m.traverse((o) => { if (!r && o.isBone && o.name.endsWith(n)) r = o; }); return r; };
+    this.b = {};
+    for (const n of ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'Spine', 'Spine1', 'Neck', 'Head', 'LeftFoot', 'RightFoot']) {
+      const b = find(n); if (b) this.b[n] = { b, rest: b.quaternion.clone() };
+    }
+    this.ok = !!(this.b.LeftUpLeg && this.b.LeftArm);
+  }
+  set(n, x = 0, z = 0, pre = 0) { // rest * Rx(pre) * Rx(x) * Rz(z)
+    const e = this.b[n]; if (!e) return;
+    e.b.quaternion.copy(e.rest); if (pre) e.b.rotateX(pre); if (x) e.b.rotateX(x); if (z) e.b.rotateZ(z);
+  }
+  // phase: walk cycle angle, amp: 0 idle .. 1 sprint, t: time, air: jumping
+  pose(phase, amp, t, air) {
+    const s = Math.sin(phase), c = Math.cos(phase), a = amp;
+    const hip = air ? 0.5 : 0.6 * a, knee = air ? -0.9 : 0;
+    this.set('LeftUpLeg', s * hip + (air ? 0.3 : 0)); this.set('RightUpLeg', -s * hip + (air ? 0.1 : 0));
+    this.set('LeftLeg', knee || -(0.06 + a * 1.0 * Math.max(0, c))); this.set('RightLeg', knee || -(0.06 + a * 1.0 * Math.max(0, -c)));
+    this.set('LeftFoot', a * 0.25 * Math.max(0, -c)); this.set('RightFoot', a * 0.25 * Math.max(0, c));
+    const down = 1.38 - a * 0.12, swing = 0.55 * a + 0.03, breathe = Math.sin(t * 1.6) * 0.025 * (1 - a);
+    this.set('LeftArm', down + breathe, -s * swing, 0); this.set('RightArm', down + breathe, -s * swing, 0);
+    this.set('LeftForeArm', 0, 0.22 + a * 0.55); this.set('RightForeArm', 0, -(0.22 + a * 0.55));
+    this.set('Spine', 0.04 + a * 0.12 + Math.sin(phase * 2) * 0.02 * a);
+    this.set('Spine1', breathe * 0.6);
+    this.set('Head', -0.04 - a * 0.08, Math.sin(t * 0.37) * 0.06 * (1 - a));
+  }
+}
+
 const NAME = { car: 'car', bus: 'bus', cng: 'CNG', rickshaw: 'rickshaw', bike: 'motorbike' };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -20,7 +54,10 @@ export class Player {
     this.pos = new THREE.Vector3(o.x, o.y ?? 0.2, o.z);
     this.vy = 0; this.onGround = true;
     this.pitch = o.pitch ?? -0.22; this.face = o.yaw + Math.PI;
-    this.av = makePerson('man'); this.scene.add(this.av.group);
+    this.rig = o.body ? new Rig(o.body) : null;
+    if (this.rig && this.rig.ok) this.av = { group: this.rig.root };
+    else { this.rig = null; this.av = makePerson('man'); }
+    this.scene.add(this.av.group);
     this.phase = 0; this.mode = 'walk'; this.veh = null; this.fp = false; this.mouseIdle = 9;
     this.bound = [this.map.half[0] + 60, this.map.half[1] + 60];
     this.camPos = new THREE.Vector3(); this.camTarget = new THREE.Vector3();
@@ -109,6 +146,7 @@ export class Player {
       if (d < 0.55 && d > 0.001 && Math.abs(p.y - n.group.position.y) < 1.5) { p.x = n.x + (dx / d) * 0.55; p.z = n.z + (dz / d) * 0.55; }
     }
     if (p.y > 1.2 && this.onGround && !this.map.deckAt(p.x, p.z, p.y)) { p.x = ox; p.z = oz; } // flyover parapet
+    if (p.y < 1 && this.inWater && this.inWater(p.x, p.z)) { p.x = ox; p.z = oz; } // river / lakes
     p.x = Math.max(-this.bound[0], Math.min(this.bound[0], p.x)); p.z = Math.max(-this.bound[1], Math.min(this.bound[1], p.z));
     const g = this.city.groundAt(p.x, p.z, p.y).y;
     if (k.Space && this.onGround && started) { this.vy = 5; this.onGround = false; }
@@ -116,7 +154,15 @@ export class Player {
     else { this.vy -= 14 * dt; p.y += this.vy * dt; if (p.y <= g) { p.y = g; this.vy = 0; this.onGround = true; } }
     // character animation
     const a = this.av, moving = len > 0 && this.onGround;
-    if (moving) this.phase += dt * sp * 2.6;
+    if (moving) this.phase += dt * sp * (this.rig ? 2.1 : 2.6);
+    if (this.rig) {
+      this.amp = (this.amp || 0) + ((moving ? (sp > 5 ? 1 : 0.55) : 0) - (this.amp || 0)) * Math.min(1, dt * 8);
+      this.t = (this.t || 0) + dt;
+      this.rig.pose(this.phase, this.amp, this.t, !this.onGround);
+      a.group.position.set(p.x, p.y + (moving ? Math.abs(Math.cos(this.phase)) * 0.035 * this.amp : 0), p.z);
+      a.group.rotation.y = this.face; a.group.visible = !this.fp;
+      return;
+    }
     const sw = moving ? Math.sin(this.phase) * (sp > 5 ? 0.85 : 0.5) : 0;
     a.legL.rotation.x += (sw - a.legL.rotation.x) * Math.min(1, dt * 12); a.legR.rotation.x += (-sw - a.legR.rotation.x) * Math.min(1, dt * 12);
     a.armL.rotation.x += (-sw * 0.8 - a.armL.rotation.x) * Math.min(1, dt * 12); a.armR.rotation.x += (sw * 0.8 - a.armR.rotation.x) * Math.min(1, dt * 12);
@@ -174,6 +220,7 @@ export class Player {
     }
     // flyover parapets / map edge
     if (v.pos.y > 1.2 && !this.map.deckAt(v.pos.x, v.pos.z, v.pos.y)) { v.pos.x = ox; v.pos.z = oz; hit = true; }
+    if (v.pos.y < 1 && this.inWater && this.inWater(v.pos.x + v.fx * v.halfLen, v.pos.z + v.fz * v.halfLen)) { v.pos.x = ox; v.pos.z = oz; hit = true; }
     v.pos.x = Math.max(-this.bound[0], Math.min(this.bound[0], v.pos.x)); v.pos.z = Math.max(-this.bound[1], Math.min(this.bound[1], v.pos.z));
     if (hit) { if (Math.abs(v.speed) > 6) this.sound.play('bus', v.pos.x, v.pos.z); v.speed *= 0.35; }
     // follow the ground (and the flyover ramps)

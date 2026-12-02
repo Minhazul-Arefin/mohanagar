@@ -135,10 +135,10 @@ export class GeoBuilder {
   }
   build() {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(this.p), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(this.n), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(this.u), 2));
+    g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(this.c), 3));
     g.computeBoundingSphere();
     return g;
   }

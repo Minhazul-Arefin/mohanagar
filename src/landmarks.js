@@ -1,0 +1,177 @@
+// Sadarghat river port (launches, boats, a naval patrol ship) and airliners parked at the airport.
+import * as THREE from 'three';
+import { GeoBuilder, UNIT_SPHERE, unitCyl, halfCyl } from './geo.js';
+import { rng, rand, pick, seed } from './util.js';
+import { outfit, personUpper } from './models.js';
+import { pointIn } from './city.js';
+
+const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 });
+
+// plan-view hull: pointed bow at +z, extruded upward
+function hull(b, len, wid, hgt, color, y0 = -1.2, bowFrac = 0.22) {
+  const s = new THREE.Shape();
+  const h = len / 2, w = wid / 2, bow = len * bowFrac;
+  s.moveTo(-w, -h); s.lineTo(w, -h); s.lineTo(w, h - bow); s.quadraticCurveTo(w, h - bow * 0.2, 0, h);
+  s.quadraticCurveTo(-w, h - bow * 0.2, -w, h - bow); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: hgt, bevelEnabled: false, curveSegments: 8 });
+  g.rotateX(-Math.PI / 2); // shape y (forward) -> -z, depth -> +y
+  g.rotateY(Math.PI);      // forward -> +z
+  b.geom(g, color, 0, y0, 0);
+}
+
+function launch() {
+  const b = new GeoBuilder(), len = rand(48, 62), wid = rand(10, 12.5);
+  const stripe = pick(['#c62828', '#1565c0', '#2e7d32', '#f9a825', '#6a1b9a']), stripe2 = pick(['#1565c0', '#c62828', '#f9a825']);
+  hull(b, len, wid, 2.8, '#2b2f35', -1.6);
+  hull(b, len * 0.995, wid * 1.01, 0.5, stripe, 0.9);
+  const decks = rng() < 0.5 ? 3 : 2, dl = len * 0.72, dz = -len * 0.08;
+  for (let d = 0; d < decks; d++) {
+    const y = 1.4 + d * 2.7, w = wid - 0.6 - d * 0.6, l = dl - d * 4;
+    b.box(w, 2.6, l, '#f1efe8', 0, y + 1.3, dz);
+    b.box(w + 0.04, 0.9, l * 0.96, '#24313a', 0, y + 1.5, dz);          // window band
+    b.box(w + 0.06, 0.18, l, d % 2 ? stripe2 : stripe, 0, y + 0.35, dz);
+    b.box(w + 0.6, 0.12, l + 1.5, '#e8e4da', 0, y + 2.62, dz);          // deck overhang
+    for (const s of [-1, 1]) b.box(0.06, 0.9, l + 1.5, '#d0ccc2', s * (w / 2 + 0.3), y + 3.1, dz); // railing
+    for (let k = 0; k < 6; k++) b.geom(UNIT_SPHERE, '#ff6d00', (rng() < 0.5 ? -1 : 1) * (w / 2 + 0.05), y + 1.6, dz - l / 2 + 3 + k * (l - 6) / 5, 0, 0, 0, 0.05, 0.3, 0.3);
+  }
+  const top = 1.4 + decks * 2.7;
+  b.box(5, 2.2, 4, '#f5f3ec', 0, top + 1.1, dz + dl / 2 - 3);           // wheelhouse
+  b.box(5.05, 0.8, 4.05, '#24313a', 0, top + 1.4, dz + dl / 2 - 3);
+  b.geom(unitCyl(10), '#333', 0, top + 2.8, dz + dl / 2 - 4, 0, 0, 0, 0.08, 2.5, 0.08);
+  b.box(1.2, 0.6, 0.02, '#e53935', 0.6, top + 3.6, dz + dl / 2 - 4);
+  b.box(2.2, 3, 2.2, stripe, 0, top + 1.5, dz - dl / 2 + 4);              // funnel
+  b.box(4, 0.8, 0.05, '#ffffff', 0, top - 0.7, dz + dl / 2 + 0.9);        // name board
+  // passengers on deck
+  for (let k = 0; k < 10; k++) { const pb = new GeoBuilder(); personUpper(pb, outfit(pick(['man', 'man_lungi', 'woman']))); b.append(pb.build(), rand(-wid / 2 + 1, wid / 2 - 1), 1.4 + Math.floor(rng() * decks) * 2.7 + 2.65, dz + rand(-dl / 2, dl / 2), rand(0, 6)); }
+  return { geo: b.build(), len, wid };
+}
+function nouka() {
+  const b = new GeoBuilder(), len = rand(7, 10), wid = rand(1.7, 2.2);
+  hull(b, len, wid, 0.9, pick(['#6b4a2b', '#5a3e24', '#7a5634']), -0.4, 0.35);
+  b.geom(halfCyl(), pick(['#3a2a1a', '#2b3a4a', '#5a4630']), 0, 0.5, -0.5, 0, 0, Math.PI / 2, wid * 0.45, 2.6, wid * 0.42);
+  const pb = new GeoBuilder(); personUpper(pb, outfit('man_lungi')); b.append(pb.build(), 0, 0.3, -len / 2 + 0.8, 0);
+  b.geom(unitCyl(6), '#8a6a45', 0.3, 0.6, -len / 2 + 0.4, 0.6, 0, 0, 0.04, 3, 0.04);
+  return { geo: b.build(), len, wid };
+}
+function navyShip() {
+  const b = new GeoBuilder(), len = 46, wid = 7.5, G = '#7d858c', D = '#5d656c';
+  hull(b, len, wid, 3.4, G, -1.8, 0.3);
+  b.box(wid - 1.2, 2.6, 14, G, 0, 2.9, -3);
+  b.box(wid - 2, 2.2, 7, D, 0, 5.3, -1);
+  b.box(wid - 1.9, 0.6, 7.05, '#2b333a', 0, 5.8, -1);
+  b.geom(unitCyl(10), '#3c444b', 0, 9, -1.5, 0, 0, 0, 0.15, 5, 0.15);
+  b.box(2.6, 0.08, 0.08, '#3c444b', 0, 10.5, -1.5);
+  b.geom(unitCyl(16), D, 0, 2.1, 12, 0, 0, 0, 1.1, 1.0, 1.1);              // gun turret
+  b.geom(unitCyl(8), '#2b333a', 0, 2.3, 14.2, Math.PI / 2, 0, 0, 0.12, 3.2, 0.12);
+  b.box(1.5, 0.9, 0.02, '#006a4e', 0.8, 12, -1.5);                         // green flag with red disc
+  b.geom(unitCyl(16), '#f42a41', 0.8, 12, -1.48, Math.PI / 2, 0, 0, 0.3, 0.03, 0.3);
+  b.box(wid + 0.1, 0.25, len * 0.75, '#b0b6bb', 0, 1.4, -2);
+  return { geo: b.build(), len, wid };
+}
+function airliner() {
+  const b = new GeoBuilder(), tail = pick(['#006a4e', '#c62828', '#1565c0', '#00897b']);
+  b.geom(unitCyl(20), '#f4f4f2', 0, 4, 0, Math.PI / 2, 0, 0, 2.0, 34, 2.0);
+  b.geom(UNIT_SPHERE, '#f4f4f2', 0, 4, 17, 0, 0, 0, 2.0, 2.0, 3.2);
+  b.geom(unitCyl(16, 0.4), '#f4f4f2', 0, 4.5, -19.5, -Math.PI / 2, 0, 0, 2.0, 6, 2.0);
+  b.box(4.1, 0.5, 30, tail, 0, 3.0, 0);
+  for (let k = 0; k < 24; k++) for (const s of [-1, 1]) b.box(0.05, 0.35, 0.3, '#24313a', s * 1.98, 4.6, -13 + k * 1.15);
+  b.box(3.2, 0.9, 0.06, '#24313a', 0, 5.0, 18.6, 0.6, 0, 0);
+  for (const s of [-1, 1]) {
+    b.box(17, 0.45, 5.5, '#e6e6e2', s * 9.5, 3.4, 0, 0, s * 0.35, 0);       // wings
+    b.geom(unitCyl(14), '#cfd3d6', s * 6.5, 2.2, 1.5, Math.PI / 2, 0, 0, 1.1, 4, 1.1); // engines
+    b.box(6, 0.3, 2.4, '#e6e6e2', s * 3.5, 5.5, -19, 0, s * 0.35, 0);       // stabilisers
+    b.geom(unitCyl(10), '#222', s * 2.6, 0.6, -1, 0, 0, Math.PI / 2, 0.6, 0.5, 0.6);
+  }
+  b.box(0.4, 6, 5.5, tail, 0, 8.5, -19.5, 0.25, 0, 0);                     // tail fin
+  b.geom(unitCyl(10), '#222', 0, 0.5, 14, 0, 0, Math.PI / 2, 0.45, 0.4, 0.45);
+  return { geo: b.build(), len: 40, wid: 36 };
+}
+
+export function createLandmarks(scene, map, city) {
+  seed(4242);
+  const out = { boats: [], update() {} };
+  const water = city.bigAreas.filter((a) => a.k === 'water');
+  const sadar = map.toXZ(23.7058, 90.4093);
+  out.inWater = (x, z) => water.some((a) => x > a.x0 && x < a.x1 && z > a.z0 && z < a.z1 && pointIn(a.P, x, z) && !a.holes.some((h) => pointIn(h, x, z)));
+
+  // ---- the Buriganga: largest water body near Sadarghat ----
+  const river = water.filter((a) => sadar.x > a.x0 - 500 && sadar.x < a.x1 + 500 && sadar.z > a.z0 - 600 && sadar.z < a.z1 + 600)
+    .sort((a, b) => (b.x1 - b.x0) * (b.z1 - b.z0) - (a.x1 - a.x0) * (a.z1 - a.z0))[0];
+  if (river) {
+    // centre line: at each x, the stretch of water closest to the previous one
+    const span = (x) => {
+      const zs = [];
+      for (let i = 0; i < river.P.length; i++) {
+        const [x0, z0] = river.P[i], [x1, z1] = river.P[(i + 1) % river.P.length];
+        if ((x0 <= x && x1 > x) || (x1 <= x && x0 > x)) zs.push(z0 + ((x - x0) / (x1 - x0)) * (z1 - z0));
+      }
+      zs.sort((a, b) => a - b);
+      const out2 = []; for (let i = 0; i + 1 < zs.length; i += 2) out2.push([zs[i], zs[i + 1]]);
+      return out2;
+    };
+    const path = [];
+    for (const dir of [-1, 1]) {
+      let prev = sadar.z + 80, seq = [];
+      for (let x = sadar.x; x > river.x0 + 20 && x < river.x1 - 20; x += dir * 40) {
+        const sp = span(x); if (!sp.length) break;
+        const best = sp.sort((a, b) => Math.abs((a[0] + a[1]) / 2 - prev) - Math.abs((b[0] + b[1]) / 2 - prev))[0];
+        if (best[1] - best[0] < 70) break;
+        prev = (best[0] + best[1]) / 2; seq.push({ x, z: prev, w: best[1] - best[0] });
+      }
+      if (dir < 0) path.push(...seq.reverse()); else path.push(...seq.slice(1));
+    }
+    if (path.length > 4) {
+      const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z));
+      const L = cum[cum.length - 1];
+      const at = (s) => { s = Math.max(0, Math.min(L, s)); let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const a = path[i - 1], b = path[i], t = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1); return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, w: a.w + (b.w - a.w) * t, dx: (b.x - a.x) / ((cum[i] - cum[i - 1]) || 1), dz: (b.z - a.z) / ((cum[i] - cum[i - 1]) || 1) }; };
+      // docked launches at the Sadarghat terminal (north bank)
+      let sT = 0, bd = 1e9; for (let s = 0; s < L; s += 10) { const p = at(s), d = Math.hypot(p.x - sadar.x, p.z - sadar.z); if (d < bd) { bd = d; sT = s; } }
+      const add = (m, x, z, yaw, moving) => {
+        const mesh = new THREE.Mesh(m.geo, MAT); mesh.castShadow = true; mesh.receiveShadow = true;
+        mesh.position.set(x, 0.05, z); mesh.rotation.order = 'YXZ'; mesh.rotation.y = yaw; scene.add(mesh);
+        const o = { mesh, m, phase: rng() * 6, ...moving }; out.boats.push(o); return o;
+      };
+      for (let k = 0; k < 7; k++) {
+        const p = at(sT - 120 + k * 40), n = { x: p.dz, z: -p.dx }; // left of the path
+        const side = (sadar.x - p.x) * n.x + (sadar.z - p.z) * n.z > 0 ? 1 : -1;
+        const m = launch(), off = side * (p.w / 2 - m.wid / 2 - 6);
+        add(m, p.x + n.x * off, p.z + n.z * off, Math.atan2(p.dx, p.dz) + (k % 2 ? Math.PI : 0), null);
+      }
+      // naval jetty downstream
+      { const p = at(sT + 700), n = { x: p.dz, z: -p.dx }, side = 1, m = navyShip(), off = side * (p.w / 2 - 14);
+        add(m, p.x + n.x * off, p.z + n.z * off, Math.atan2(p.dx, p.dz), null);
+        const m2 = navyShip(); const p2 = at(sT + 760); add(m2, p2.x + n.x * off, p2.z + n.z * off, Math.atan2(p2.dx, p2.dz), null); }
+      // traffic on the river
+      for (let k = 0; k < 14; k++) {
+        const big = k < 5, m = big ? launch() : nouka(), s = rand(0, L), dir = rng() < 0.5 ? 1 : -1;
+        add(m, 0, 0, 0, { s, dir, speed: big ? rand(3, 5) : rand(1, 2), lat: rand(-0.3, 0.3), L, at });
+      }
+      out.riverPath = path;
+    }
+  }
+  // ---- airliners on the aprons ----
+  for (const a of city.bigAreas.filter((x) => x.k === 'apron')) {
+    const area = (a.x1 - a.x0) * (a.z1 - a.z0); if (area < 8000) continue;
+    const n = Math.min(6, Math.floor(area / 15000) + 1);
+    for (let k = 0, tries = 0; k < n && tries < 60; tries++) {
+      const x = rand(a.x0 + 25, a.x1 - 25), z = rand(a.z0 + 25, a.z1 - 25);
+      if (!pointIn(a.P, x, z)) continue;
+      const m = airliner(), mesh = new THREE.Mesh(m.geo, MAT);
+      mesh.position.set(x, 0, z); mesh.rotation.y = rand(0, 6.28); mesh.castShadow = true; scene.add(mesh); k++;
+    }
+  }
+  out.update = (dt, t) => {
+    for (const b of out.boats) {
+      if (b.at) {
+        b.s += b.dir * b.speed * dt;
+        if (b.s > b.L - 20 || b.s < 20) b.dir *= -1;
+        const p = b.at(b.s), lx = p.dz, lz = -p.dx, off = b.lat * p.w * 0.6 + (b.dir > 0 ? -1 : 1) * p.w * 0.12;
+        b.mesh.position.x = p.x + lx * off; b.mesh.position.z = p.z + lz * off;
+        b.mesh.rotation.y = Math.atan2(p.dx * b.dir, p.dz * b.dir);
+      }
+      b.mesh.rotation.z = Math.sin(t * 0.7 + b.phase) * 0.012;
+      b.mesh.position.y = 0.05 + Math.sin(t * 0.9 + b.phase) * 0.05;
+    }
+  };
+  return out;
+}

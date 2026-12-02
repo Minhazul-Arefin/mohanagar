@@ -6,11 +6,12 @@
 ## 3D models (downloaded free from Sketchfab, optimised for the game)
 | Model | File | Author | Source / licence |
 |---|---|---|---|
-| CNG auto-rickshaw | `assets/models/cng_hd.glb` | _to be added_ | Sketchfab — _link to be added_ |
-| Cycle rickshaw | `assets/models/rickshaw_hd.glb` | _to be added_ | Sketchfab — _link to be added_ |
-| Sports car | `assets/models/car_sport.glb` | Rohit | Sketchfab — _link to be added_ |
+| CNG auto-rickshaw | `assets/models/cng_hd.glb` | [asrafullislamsiam](https://sketchfab.com/asrafullislamsiam) | [CNG on Sketchfab](https://sketchfab.com/3d-models/cng-011baf8efab94b37988e16756951a2b1) — CC BY |
+| Cycle rickshaw | `assets/models/rickshaw_hd.glb` | _author to be confirmed_ | Sketchfab — _link to be added_ |
+| Player character (Jack) | `assets/models/jack.glb` | _author to be confirmed_ | Sketchfab — _link to be added_ |
+| Sports car | `assets/models/car_sport.glb` | [Jiaxing (saitoyang)](https://sketchfab.com/saitoyang) | [Toyota Supra on Sketchfab](https://sketchfab.com/3d-models/toyota-supra-b7616ec43ecf4ffd8ed810d94f15eea6) — [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) |
 
-Models were reduced in polygon count, rescaled and re-oriented for real-time use.
+Models were reduced in polygon count, the character was rescaled and is animated in code;, rescaled and re-oriented for real-time use.
 Vehicle brand names and designs belong to their respective owners; this is a free, non-commercial fan project.
 
 ## Libraries & fonts
