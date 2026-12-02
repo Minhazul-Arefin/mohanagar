@@ -114,7 +114,10 @@ await Promise.all(VEHICLE_MODELS.map(async ([type, name, files, w, o = {}]) => {
   g.scene.traverse((m) => {
     if (!m.isMesh) return;
     for (const mt of [].concat(m.material)) {
-      if (mt.name === 'Grille') { mt.alphaTest = 0.5; mt.transparent = false; mt.side = THREE.DoubleSide; }
+      if (mt.name === 'Grille') { mt.alphaTest = 0.5; mt.transparent = false; mt.side = THREE.DoubleSide; continue; }
+      // solid bodies: some exported materials came out blended / one-sided, which made cars see-through
+      if (/decal|optics|graphic/i.test(mt.name)) { mt.transparent = false; mt.alphaTest = 0.5; mt.depthWrite = true; mt.side = THREE.DoubleSide; mt.needsUpdate = true; continue; } // stickers / lights: cut-out
+      if (!/glass|tint|vitre|window|lens/i.test(mt.name)) { mt.transparent = false; mt.opacity = 1; mt.alphaTest = 0; mt.depthWrite = true; mt.side = THREE.DoubleSide; mt.needsUpdate = true; continue; }
       if (/glass|tint|vitre|window/i.test(mt.name)) { mt.color.set('#2c3b42'); mt.map = null; mt.transparent = true; mt.opacity = 0.45; mt.metalness = 0.2; mt.roughness = 0.05; mt.depthWrite = false; }
     }
   });
@@ -315,6 +318,7 @@ const missions = new Missions(scene, map, nav, {
   money: (m) => { $('money').textContent = m ? '৳ ' + m.toLocaleString('en-IN') : ''; },
 });
 player.planes = landmarks.planes;
+const apron = landmarks.planes[0]?.home;
 const shops = new Shops(scene, map, {
   player, traffic, missions, bodies: { ...bodies, tony: assets.jack },
   display: { mannequinA: props.mannequinA, mannequinB: props.mannequinB, ak47: props.ak47, ak12: props.ak12,
@@ -336,6 +340,14 @@ const combat = new Combat(scene, {
   },
 });
 shops.combat = combat; missions.combat = combat;
+// map legend: where to buy things, where to fly, where the missions start
+const ICON = { cars: ['🚗', 'buy cars, bikes, autos'], guns: ['🔫', 'weapons, ammo, armour'], clothes: ['👕', 'outfits'] };
+bigmap.pois = [
+  ...shops.list.map((s) => ({ n: s.name[1].split(' · ')[0], x: s.door.x, z: s.door.z, color: s.color, icon: ICON[s.id][0], sub: ICON[s.id][1] })),
+  ...(apron ? [{ n: 'Airport — planes', x: apron.x, z: apron.z, color: '#455a64', icon: '✈', sub: 'F to board' }] : []),
+  ...missions.list.map((m) => ({ n: m.title.split(' · ')[1] || m.title, x: missions.pos[m.start].x, z: missions.pos[m.start].z, color: '#e0a800', icon: '!', sub: `mission · ৳${m.reward}` })),
+];
+bigmap.renderList();
 combat.onDown = () => {
   if (missions.active) missions.end(false);
   const fee = Math.min(missions.money, 300); missions.money -= fee; missions.saveGame(); missions.ui.money(missions.money);

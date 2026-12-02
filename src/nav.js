@@ -193,6 +193,16 @@ export class BigMap {
       d.querySelector('[data-a=clear]').onclick = () => { this.nav.clear(); this.renderList(); this.draw(); };
       this.list.appendChild(d);
     }
+    // legend: shops, airport, missions (click = route there)
+    if ((this.pois || []).length) {
+      const h = document.createElement('div'); h.className = 'help'; h.innerHTML = '<b>Shops & places</b>'; this.list.appendChild(h);
+      for (const l of this.pois) {
+        const b = document.createElement('button'); b.className = 'place'; b.innerHTML = `<span style="color:${l.color}">${l.icon}</span> ${l.n}${l.sub ? ` <span style="opacity:.6">· ${l.sub}</span>` : ''}`;
+        b.onclick = () => { const p = this.getPlayer(); this.nav.setDestination(l.n, l.x, l.z, p.x, p.z); this.cx = l.x; this.cz = l.z; this.renderList(); this.draw(); };
+        this.list.appendChild(b);
+      }
+      const h2 = document.createElement('div'); h2.className = 'help'; h2.innerHTML = '<b>Landmarks</b>'; this.list.appendChild(h2);
+    }
     for (const l of this.nav.landmarks) {
       const b = document.createElement('button'); b.className = 'place'; b.textContent = l.n;
       b.onclick = () => { const p = this.getPlayer(); this.nav.setDestination(l.n, l.x, l.z, p.x, p.z); this.cx = l.x; this.cz = l.z; this.renderList(); this.draw(); };
@@ -246,6 +256,13 @@ export class BigMap {
       const [sx, sy] = scr(l.x, l.z); if (sx < -50 || sy < -50 || sx > W + 50 || sy > H + 50) continue;
       c.fillStyle = '#1d3557'; c.beginPath(); c.arc(sx, sy, 5, 0, 7); c.fill();
       c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,0.9)'; c.strokeText(l.n, sx, sy - 9); c.fillStyle = '#1d3557'; c.fillText(l.n, sx, sy - 9);
+    }
+    c.font = '16px system-ui, sans-serif';
+    for (const l of this.pois || []) { // shop / airport / mission icons
+      const [sx, sy] = scr(l.x, l.z); if (sx < -30 || sy < -30 || sx > W + 30 || sy > H + 30) continue;
+      c.fillStyle = l.color; c.beginPath(); c.arc(sx, sy, 12, 0, 7); c.fill(); c.lineWidth = 2; c.strokeStyle = '#fff'; c.stroke();
+      c.fillStyle = '#fff'; c.fillText(l.icon, sx, sy + 6);
+      if (S < 0.6 || this.scale > 0.15) { c.font = '700 12px system-ui, sans-serif'; c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,0.95)'; c.strokeText(l.n, sx, sy - 16); c.fillStyle = l.color; c.fillText(l.n, sx, sy - 16); c.font = '16px system-ui, sans-serif'; }
     }
     if (this.nav.dest) { const [sx, sy] = scr(this.nav.dest.x, this.nav.dest.z); c.fillStyle = '#d63af9'; c.beginPath(); c.moveTo(sx, sy); c.arc(sx, sy - 16, 9, Math.PI * 0.75, Math.PI * 2.25); c.closePath(); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(sx, sy - 16, 3.5, 0, 7); c.fill(); }
     const p = this.getPlayer(), [sx, sy] = scr(p.x, p.z);

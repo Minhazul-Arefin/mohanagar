@@ -49,7 +49,7 @@ const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 
 export class Missions {
   constructor(scene, map, nav, ui) {
-    this.map = map; this.nav = nav; this.ui = ui; this.active = null; this.msgT = 0;
+    this.map = map; this.nav = nav; this.ui = ui; this.active = null; this.msgT = 0; this.list = MISSIONS;
     this.pos = Object.fromEntries(Object.entries(P).map(([k, [la, lo]]) => [k, map.toXZ(la, lo)]));
     // snap each spot onto the nearest walkable road so beacons are never inside a building
     for (const k in this.pos) {
