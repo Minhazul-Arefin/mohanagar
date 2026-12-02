@@ -340,7 +340,7 @@ export class Player {
 
   hint() {
     if (this.flyMsgT > 0) { this.flyMsgT -= 0.3; return this.flyMsg; }
-    if (this.mode === 'fly') { const p = this.plane; return `${{ j7: '🛩️ J-7', mig33: '🛩️ MiG-33', c17: '✈️ C-17', c18: '✈️ C-18A', a310: '✈️ A310', dc9: '✈️ DC-9' }[p.kind] || '✈️'} ${Math.round(p.speed * 3.6)} km/h · altitude ${Math.round(p.mesh.position.y)} m · throttle ${Math.round(p.thr * 100)}% · W/S throttle · A/D turn · ↑/↓ nose${p.ground && p.speed < 6 ? ' · F get out' : ''}`; }
+    if (this.mode === 'fly') { const p = this.plane; return `${{ j7: '🛩️ J-7', mig33: '🛩️ MiG-33', c17: '✈️ C-17', c18: '✈️ C-18A', bizjet: '✈️ Business jet', scifijet: '🚀 SciFi jet', a310: '✈️ A310', dc9: '✈️ DC-9' }[p.kind] || '✈️'} ${Math.round(p.speed * 3.6)} km/h · altitude ${Math.round(p.mesh.position.y)} m · throttle ${Math.round(p.thr * 100)}% · W/S throttle · A/D turn · ↑/↓ nose${p.ground && p.speed < 6 ? ' · F get out' : ''}`; }
     if (this.mode === 'walk' && this.nearPlane()) return '✈️ F board the aircraft';
     if (this.edgeT > 0) return '🌊 You have reached the edge of Mohanagar — the rivers ring the city. Turn back!';
     if (this.mode === 'drive') {

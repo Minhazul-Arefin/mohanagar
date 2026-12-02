@@ -194,7 +194,7 @@ export function createLandmarks(scene, map, city, opts = {}) {
   for (const a of city.bigAreas.filter((x) => x.k === 'apron')) {
     const area = (a.x1 - a.x0) * (a.z1 - a.z0); if (area < 8000) continue;
     const lat = map.origin[0] - ((a.z0 + a.z1) / 2) / 110540, military = lat < 23.8 || lat > 23.85; // Tejgaon / Kurmitola side
-    const pool = (military ? [['j7', 3], ['mig33', 2], ['c17', 1], ['c18', 1]] : [['a310', 2], ['dc9', 1]]).filter(([k]) => AC[k]);
+    const pool = (military ? [['j7', 3], ['mig33', 2], ['c17', 1], ['c18', 1], ['scifijet', 0.5]] : [['a310', 2], ['dc9', 1], ['bizjet', 1]]).filter(([k]) => AC[k]);
     // hangars along a military apron
     if (military && AC.hangar && area > 20000) for (let h = 0, tr = 0; h < 2 && tr < 30; tr++) {
       const x = rand(a.x0 + 40, a.x1 - 40), z = rand(a.z0 + 40, a.z1 - 40); if (!pointIn(a.P, x, z)) continue;
@@ -209,7 +209,7 @@ export function createLandmarks(scene, map, city, opts = {}) {
       if (pool.length) { let r = rng() * pool.reduce((s2, p) => s2 + p[1], 0); kind = pool.find((p) => (r -= p[1]) <= 0)?.[0] || pool[0][0]; mesh = AC[kind].clone(true); }
       else { const m = airliner(); mesh = new THREE.Mesh(m.geo, MAT); }
       mesh.position.set(x, 0, z); mesh.rotation.y = rand(0, 6.28); mesh.rotation.order = 'YXZ'; mesh.traverse((o) => (o.castShadow = true)); scene.add(mesh); k++;
-      out.planes.push({ mesh, home: mesh.position.clone(), kind, thrust: kind === 'j7' || kind === 'mig33' ? 34 : kind === 'c17' || kind === 'c18' ? 18 : 16 });
+      out.planes.push({ mesh, home: mesh.position.clone(), kind, thrust: kind === 'scifijet' ? 48 : kind === 'j7' || kind === 'mig33' ? 34 : kind === 'bizjet' ? 22 : kind === 'c17' || kind === 'c18' ? 18 : 16 });
     }
   }
   out.update = (dt, t) => {

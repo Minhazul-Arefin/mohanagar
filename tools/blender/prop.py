@@ -26,6 +26,11 @@ for o in list(bpy.context.scene.objects):
         if o.type != 'MESH' and any(c.type == 'MESH' for c in o.children_recursive): continue
         bpy.data.objects.remove(o, do_unlink=True)
 meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+# apply modifiers (mirror, subdivision...) so joining keeps the full shape
+dg = bpy.context.evaluated_depsgraph_get()
+for o in meshes:
+    if o.modifiers:
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = me
 # bake parents/empties into the meshes, then join
 for o in meshes:
     mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw
