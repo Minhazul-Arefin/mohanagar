@@ -25,6 +25,17 @@ export const LANDMARKS = [
   ['Gulshan 2 Circle', 23.7949, 90.4143],
   ['Baridhara', 23.8005, 90.4219],
   ['Dhaka Cantonment', 23.8223, 90.3958],
+  ['Sher-e-Bangla Cricket Stadium, Mirpur', 23.8069, 90.3634],
+  ['National Zoo, Mirpur', 23.8115, 90.3445],
+  ['National Botanical Garden', 23.8170, 90.3470],
+  ['Dhanmondi Lake', 23.7460, 90.3760],
+  ['New Market', 23.7334, 90.3840],
+  ['Kuril Flyover', 23.8160, 90.4210],
+  ['Uttara Sector 7', 23.8740, 90.3995],
+  ['Gabtoli Bus Terminal', 23.7830, 90.3440],
+  ['Jatrabari (Mayor Hanif Flyover)', 23.7104, 90.4340],
+  ['Babubazar Bridge (Buriganga)', 23.7115, 90.4005],
+  ['Bashundhara R/A', 23.8190, 90.4440],
 ];
 
 class Heap {

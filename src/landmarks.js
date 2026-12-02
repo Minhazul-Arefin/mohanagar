@@ -97,6 +97,49 @@ export function createLandmarks(scene, map, city) {
   // ---- the Buriganga: largest water body near Sadarghat ----
   const river = water.filter((a) => sadar.x > a.x0 - 500 && sadar.x < a.x1 + 500 && sadar.z > a.z0 - 600 && sadar.z < a.z1 + 600)
     .sort((a, b) => (b.x1 - b.x0) * (b.z1 - b.z0) - (a.x1 - a.x0) * (a.z1 - a.z0))[0];
+  // centre line of a river polygon, sweeping along its long axis
+  const centre = (area, axis, start) => {
+    const across = (v) => {
+      const out2 = [], P = area.P;
+      for (let i = 0; i < P.length; i++) {
+        const a = P[i], b = P[(i + 1) % P.length], ka = axis === 'x' ? a[0] : a[1], kb = axis === 'x' ? b[0] : b[1];
+        if ((ka <= v && kb > v) || (kb <= v && ka > v)) { const t = (v - ka) / (kb - ka); out2.push(axis === 'x' ? a[1] + t * (b[1] - a[1]) : a[0] + t * (b[0] - a[0])); }
+      }
+      out2.sort((p, q) => p - q); const iv = []; for (let i = 0; i + 1 < out2.length; i += 2) iv.push([out2[i], out2[i + 1]]); return iv;
+    };
+    const lo = axis === 'x' ? area.x0 : area.z0, hi = axis === 'x' ? area.x1 : area.z1, pts = [];
+    let prev = start;
+    for (let v = lo + 20; v < hi - 20; v += 40) {
+      const iv = across(v).filter(([a, b]) => b - a > 45); if (!iv.length) continue;
+      const best = prev == null ? iv.sort((a, b) => b[1] - b[0] - (a[1] - a[0]))[0] : iv.sort((a, b) => Math.abs((a[0] + a[1]) / 2 - prev) - Math.abs((b[0] + b[1]) / 2 - prev))[0];
+      const m = (best[0] + best[1]) / 2;
+      if (prev != null && Math.abs(m - prev) > 150) continue; // jumped to another channel
+      prev = m; pts.push(axis === 'x' ? { x: v, z: m, w: best[1] - best[0] } : { x: m, z: v, w: best[1] - best[0] });
+    }
+    return pts;
+  };
+  const pathTools = (path) => {
+    const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z));
+    const L = cum[cum.length - 1];
+    const at = (s) => { s = Math.max(0, Math.min(L, s)); let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const a = path[i - 1], b = path[i], seg = (cum[i] - cum[i - 1]) || 1, t = (s - cum[i - 1]) / seg; return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, w: a.w + (b.w - a.w) * t, dx: (b.x - a.x) / seg, dz: (b.z - a.z) / seg }; };
+    return { L, at };
+  };
+  const addBoat = (m, opts) => {
+    const mesh = new THREE.Mesh(m.geo, MAT); mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.rotation.order = 'YXZ'; scene.add(mesh);
+    const o = { mesh, m, phase: rng() * 6, ...opts }; out.boats.push(o); return o;
+  };
+  // other big rivers (Turag, Tongi Khal, Balu, more of the Buriganga): boats travelling along them
+  out.rivers = [];
+  for (const a of water) {
+    if (a === river) continue;
+    const sx = a.x1 - a.x0, sz = a.z1 - a.z0; if (Math.max(sx, sz) < 1500) continue;
+    const path = centre(a, sx > sz ? 'x' : 'z', null); if (path.length < 10) continue;
+    const { L, at } = pathTools(path); if (L < 1200) continue;
+    out.rivers.push(path);
+    const n = Math.min(6, Math.floor(L / 900));
+    for (let k = 0; k < n; k++) { const big = rng() < 0.25, m = big ? launch() : nouka(); addBoat(m, { s: rand(0, L), dir: rng() < 0.5 ? 1 : -1, speed: big ? rand(3, 4.5) : rand(1, 2), lat: rand(-0.25, 0.25), L, at }); }
+  }
   if (river) {
     // centre line: at each x, the stretch of water closest to the previous one
     const span = (x) => {

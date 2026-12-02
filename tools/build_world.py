@@ -13,8 +13,8 @@ Map data (c) OpenStreetMap contributors, ODbL.
 import json, math, os, sys, collections
 import osmium
 
-# Airport (north) -> Sadarghat on the Buriganga (south); west edge includes Sher-e-Bangla Nagar (Sangsad Bhaban)
-S, N, W, E = 23.700, 23.866, 90.366, 90.445
+# Whole river-ringed Dhaka: Buriganga (south), Turag (west), Tongi Khal (north), Balu (east)
+S, N, W, E = 23.678, 23.900, 90.325, 90.495
 LAT0, LON0 = (S + N) / 2, (W + E) / 2
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110540
 TILE = 400

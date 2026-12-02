@@ -134,6 +134,11 @@ const DISTRICTS = [
   ['Rampura', 23.7612, 90.4210], ['Moghbazar', 23.7490, 90.4040], ['Malibagh', 23.7480, 90.4140], ['Khilgaon', 23.7506, 90.4233],
   ['Shantinagar', 23.7390, 90.4130], ['Shahbag', 23.7385, 90.3955], ['Motijheel', 23.7330, 90.4180], ['Kamalapur', 23.7320, 90.4260],
   ['Gulistan', 23.7255, 90.4120], ['Lalbagh', 23.7190, 90.3880], ['Puran Dhaka', 23.7160, 90.4040], ['Sadarghat', 23.7060, 90.4095],
+  ['Uttara', 23.8740, 90.3990], ['Tongi', 23.8930, 90.4050], ['Khilkhet', 23.8300, 90.4200], ['Kuril', 23.8160, 90.4210],
+  ['Mirpur 10', 23.8069, 90.3687], ['Mirpur 1', 23.7957, 90.3537], ['Pallabi', 23.8250, 90.3650], ['Gabtoli', 23.7830, 90.3430],
+  ['Mohammadpur', 23.7650, 90.3580], ['Dhanmondi', 23.7461, 90.3742], ['Hazaribagh', 23.7330, 90.3640], ['Kamrangirchar', 23.7150, 90.3700],
+  ['Azimpur', 23.7270, 90.3850], ['Jatrabari', 23.7104, 90.4340], ['Gendaria', 23.7050, 90.4240], ['Demra', 23.7230, 90.4800],
+  ['Aftabnagar', 23.7660, 90.4440], ['Bashundhara R/A', 23.8190, 90.4440],
 ].map(([n, lat, lon]) => ({ n, district: true, ...map.toXZ(lat, lon) }));
 labels.unshift(...DISTRICTS);
 

@@ -59,7 +59,7 @@ export class Player {
     else { this.rig = null; this.av = makePerson('man'); }
     this.scene.add(this.av.group);
     this.phase = 0; this.mode = 'walk'; this.veh = null; this.fp = false; this.mouseIdle = 9;
-    this.bound = [this.map.half[0] + 60, this.map.half[1] + 60];
+    this.bound = [this.map.half[0] + 40, this.map.half[1] + 40]; this.edgeT = 0;
     this.camPos = new THREE.Vector3(); this.camTarget = new THREE.Vector3();
   }
 
@@ -147,7 +147,7 @@ export class Player {
     }
     if (p.y > 1.2 && this.onGround && !this.map.deckAt(p.x, p.z, p.y)) { p.x = ox; p.z = oz; } // flyover parapet
     if (p.y < 1 && this.inWater && this.inWater(p.x, p.z)) { p.x = ox; p.z = oz; } // river / lakes
-    p.x = Math.max(-this.bound[0], Math.min(this.bound[0], p.x)); p.z = Math.max(-this.bound[1], Math.min(this.bound[1], p.z));
+    this.softEdge(p, dt);
     const g = this.city.groundAt(p.x, p.z, p.y).y;
     if (k.Space && this.onGround && started) { this.vy = 5; this.onGround = false; }
     if (this.onGround) p.y += (g - p.y) * Math.min(1, dt * 15);
@@ -221,7 +221,7 @@ export class Player {
     // flyover parapets / map edge
     if (v.pos.y > 1.2 && !this.map.deckAt(v.pos.x, v.pos.z, v.pos.y)) { v.pos.x = ox; v.pos.z = oz; hit = true; }
     if (v.pos.y < 1 && this.inWater && this.inWater(v.pos.x + v.fx * v.halfLen, v.pos.z + v.fz * v.halfLen)) { v.pos.x = ox; v.pos.z = oz; hit = true; }
-    v.pos.x = Math.max(-this.bound[0], Math.min(this.bound[0], v.pos.x)); v.pos.z = Math.max(-this.bound[1], Math.min(this.bound[1], v.pos.z));
+    if (this.softEdge(v.pos, dt)) v.speed *= 1 - Math.min(1, dt * 3);
     if (hit) { if (Math.abs(v.speed) > 6) this.sound.play('bus', v.pos.x, v.pos.z); v.speed *= 0.35; }
     // follow the ground (and the flyover ramps)
     const g = this.city.groundAt(v.pos.x, v.pos.z, v.pos.y).y;
@@ -231,6 +231,17 @@ export class Player {
     v.mesh.position.set(v.pos.x, v.pos.y + (v.pos.y < 0.3 ? 0.1 : 0.03), v.pos.z);
     v.mesh.rotation.y = v.yaw; v.mesh.rotation.x = -Math.atan2(gf - gb, 2 * v.halfLen);
     this.pos.copy(v.pos);
+  }
+
+  // past the rivers: ease back toward the city instead of hitting an invisible wall
+  softEdge(p, dt) {
+    const [bx, bz] = this.bound, ox = Math.abs(p.x) - bx, oz = Math.abs(p.z) - bz;
+    this.edgeT = Math.max(0, this.edgeT - dt);
+    if (ox <= 0 && oz <= 0) return false;
+    if (ox > 0) p.x -= Math.sign(p.x) * Math.min(ox, ox * dt * 4 + 0.05);
+    if (oz > 0) p.z -= Math.sign(p.z) * Math.min(oz, oz * dt * 4 + 0.05);
+    this.edgeT = 3;
+    return true;
   }
 
   updateCamera(dt) {
@@ -263,6 +274,7 @@ export class Player {
   }
 
   hint() {
+    if (this.edgeT > 0) return '🌊 You have reached the edge of Mohanagar — the rivers ring the city. Turn back!';
     if (this.mode === 'drive') {
       const kmh = Math.round(Math.abs(this.veh.speed) * 3.6);
       return `🚗 Driving ${NAME[this.veh.type] || 'vehicle'} · ${kmh} km/h · F get out · H horn · Space handbrake`;

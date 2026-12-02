@@ -790,7 +790,7 @@ export function createCity(scene, renderer, map) {
     attachSigns(bld);
     let n = 0;
     cur.step = 'buildings';
-    for (const b of bld) { building(b); if (++n % 6 === 0) yield; }
+    for (const b of bld) { building(b); n += 1 + (b.area > 400 ? 3 : 0); if (n >= 6) { n = 0; yield; } }
     cur.step = 'areas'; yield* areasPass(data.a || []);
     cur.step = 'roads'; yield* roadsPass(roads);
     cur.step = 'poles'; yield* polesPass(roads);
