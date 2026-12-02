@@ -20,6 +20,7 @@ elif ext in ('glb', 'gltf'): bpy.ops.import_scene.gltf(filepath=src)
 elif ext == 'obj': bpy.ops.wm.obj_import(filepath=src)
 elif ext == 'dae': bpy.ops.wm.collada_import(filepath=src)
 for act in list(bpy.data.actions): bpy.data.actions.remove(act)
+if 'pre' in opt: exec(open(opt['pre']).read())  # model-specific fix-ups (tools/blender/fix_*.py)
 drop = re.compile(opt['drop'], re.I) if 'drop' in opt else None
 for o in list(bpy.context.scene.objects):
     if o.type != 'MESH' or (drop and (drop.search(o.name) or any(drop.search(s.material.name) for s in o.material_slots if s.material))):

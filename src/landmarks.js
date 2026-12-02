@@ -193,7 +193,7 @@ export function createLandmarks(scene, map, city, opts = {}) {
   const AC = opts.aircraft || {};
   for (const a of city.bigAreas.filter((x) => x.k === 'apron')) {
     const area = (a.x1 - a.x0) * (a.z1 - a.z0); if (area < 8000) continue;
-    const lat = map.origin[0] - ((a.z0 + a.z1) / 2) / 110540, military = lat < 23.8 || lat > 23.85; // Tejgaon / Kurmitola side
+    const lat = map.origin[0] - ((a.z0 + a.z1) / 2) / 110540, military = lat < 23.8; // Tejgaon air base: military · Shahjalal airport: airliners only
     const pool = (military ? [['j7', 3], ['mig33', 2], ['c17', 1], ['c18', 1], ['scifijet', 0.5]] : [['a310', 2], ['dc9', 1], ['bizjet', 1]]).filter(([k]) => AC[k]);
     // hangars along a military apron
     if (military && AC.hangar && area > 20000) for (let h = 0, tr = 0; h < 2 && tr < 30; tr++) {
