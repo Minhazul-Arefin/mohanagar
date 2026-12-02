@@ -82,6 +82,9 @@ for key, sock in (('basecolor', 'Base Color'), ('normal', 'Normal')):
         if key == 'normal':
             nm = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(t.outputs['Color'], nm.inputs['Color']); nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
         else: nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+# keep one UV map (joined parts can bring hundreds, which bloats the file)
+uvs = ob.data.uv_layers
+while len(uvs) > 1: uvs.remove(uvs[-1])
 ob.data.calc_loop_triangles(); n0 = len(ob.data.loop_triangles)
 if n0 > TRIS:
     md = ob.modifiers.new('dec', 'DECIMATE'); md.ratio = TRIS / n0; md.use_collapse_triangulate = True
@@ -98,5 +101,5 @@ for img in list(bpy.data.images):
         bpy.data.images.remove(img)
 ob.data.calc_loop_triangles()
 mn, mx = bounds()
-bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_image_format='WEBP', export_yup=True, export_animations=False)
+bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_image_format='WEBP', export_yup=True, export_animations=False, export_morph=False)
 print(f'PROP {dst}: tris {n0} -> {len(ob.data.loop_triangles)}, size {mx.x - mn.x:.2f} x {mx.y - mn.y:.2f} x {mx.z - mn.z:.2f} m')
