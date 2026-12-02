@@ -75,8 +75,13 @@ function keepRanges(len, cuts, trim) {
 }
 
 const NOWIRE = { push() {} };
-export function createCity(scene, renderer, map) {
+export function createCity(scene, renderer, map, opts = {}) {
   const out = { gates: map.crossings, tiles: new Map() };
+  // opts.skip: [{x, z, r}] OSM buildings whose centre is here are replaced by hand-made landmarks
+  // opts.tall: [{x0, z0, x1, z1, min, max}] business districts with high-rises (when OSM has no height)
+  const SKIP = opts.skip || [], TALL = opts.tall || [];
+  // colliders for hand-made landmarks (not part of any tile)
+  const stat = { polys: [], circles: [], polyGrid: new Map() };
   const PC = 32, TS = map.TILE;
   // per-tile build context (one tile is built at a time)
   let ch, wire, pillarAt, cur;
@@ -87,10 +92,17 @@ export function createCity(scene, renderer, map) {
   const signs = T.GENERIC_SIGNS.slice();
   const nGeneric = signs.length;
   const poiSign = new Map();
-  const goodPoi = map.pois.filter((p) => /restaurant|cafe|fast_food|pharmacy|bank|marketplace|hospital|clinic|school|college|place_of_worship|community_centre|supermarket|clothes|bakery|mobile|electronics|jewelry|hardware|convenience|police/.test(p.a || ''))
-    .map((p) => ({ p, k: (/marketplace|college|hospital|police/.test(p.a) ? 0 : /place_of_worship|school/.test(p.a) ? 150 : 300) + Math.hypot(p.x - 150, p.z - 300) * 0.3 }))
-    .sort((a, b) => a.k - b.k).map((o) => o.p)
-    .filter((p, i, arr) => arr.findIndex((q) => q.n === p.n) === i).slice(0, T.ATLAS_CELLS - nGeneric);
+  // real shop / place names, spread over the whole city: the best one in each 1.2 km cell
+  // (so Uttara shows Uttara's shops, not Khilgaon's)
+  const prio = (p) => (/marketplace|college|hospital|police/.test(p.a) ? 0 : /bank|pharmacy|restaurant|supermarket|school/.test(p.a) ? 1 : 2);
+  const cells = new Map();
+  for (const p of map.pois) {
+    if (!/restaurant|cafe|fast_food|pharmacy|bank|marketplace|hospital|clinic|school|college|place_of_worship|community_centre|supermarket|clothes|bakery|mobile|electronics|jewelry|hardware|convenience|police/.test(p.a || '')) continue;
+    if (!p.n || p.n.length > 42) continue;
+    const k = Math.floor(p.x / 1200) * 1000 + Math.floor(p.z / 1200), c = cells.get(k);
+    if (!c || prio(p) < prio(c) || (prio(p) === prio(c) && hash2(p.x, p.z) < hash2(c.x, c.z))) cells.set(k, p);
+  }
+  const goodPoi = [...cells.values()].sort((a, b) => prio(a) - prio(b) || hash2(a.z, a.x) - hash2(b.z, b.x)).slice(0, T.ATLAS_CELLS - nGeneric);
   for (const p of goodPoi) { poiSign.set(p, signs.length); signs.push([p.n.replace(/\s*\(.*?\)\s*/g, ' ').trim(), p.a === 'place_of_worship' ? 'Masjid' : '', null]); }
 
   const prepBuildings = (list) => list.map((b) => {
@@ -114,6 +126,7 @@ export function createCity(scene, renderer, map) {
   function building(b) {
     const P = b.pts, h = hash2(b.cx, b.cz);
     if (P.length < 3 || b.area < 6) return;
+    if (SKIP.some((z) => Math.hypot(b.cx - z.x, b.cz - z.z) < z.r)) return;
     // which walls face a street?
     const walls = [];
     let nearMajor = false;
@@ -143,6 +156,10 @@ export function createCity(scene, renderer, map) {
     else if (b.area < 30) floors = 1 + Math.floor(h * 2);
     else if (b.area < 70) floors = 2 + Math.floor(h * 4);
     else floors = 4 + Math.floor(Math.pow(h, 0.8) * 6) + (nearMajor ? 2 : 0) + (b.area > 600 ? 2 : 0);
+    if (!b.h && !b.lv && b.area > 220 && b.k !== 'mosque' && b.k !== 'shed') {
+      const zt = TALL.find((z) => b.cx > z.x0 && b.cx < z.x1 && b.cz > z.z0 && b.cz < z.z1);
+      if (zt) floors = Math.max(floors, zt.min + Math.floor(Math.pow(hash2(b.cz, b.cx + 9), 1.4) * (zt.max - zt.min)) + (nearMajor ? 2 : 0));
+    }
     const shed = floors === 1 && b.k !== 'mosque';
     const H = shed ? 3 : floors * FLOOR;
     const variant = b.k === 'mosque' ? 0 : h < 0.14 ? 4 : Math.floor(hash2(b.cz, b.cx) * 4);
@@ -191,6 +208,28 @@ export function createCity(scene, renderer, map) {
       q = inside(0.7, 0.7);
       if (q && rng() < 0.3) { for (let k = 0; k < 5; k++) pl.box(0.5, rand(0.5, 0.9), 0.03, pick(['#c0392b', '#2e86c1', '#f1c40f', '#ecf0f1', '#8e44ad', '#16a085']), q[0] + k * 0.6 - 1.2, H + 1.3, q[1]); wireAt(q[0], q[1]).push(q[0] - 1.6, H + 1.7, q[1], q[0] + 1.6, H + 1.7, q[1]); }
       if (rng() < 0.15) { q = inside(0.6, 0.6); if (q) for (let k = 0; k < 4; k++) pl.geom(UNIT_ICO, pick(['#3f6b2a', '#4d7c2f']), q[0] + rand(-1, 1), H + 0.5, q[1] + rand(-1, 1), 0, 0, 0, 0.45, 0.4, 0.45); }
+      // Dhaka look: the next floor is "coming soon" - column stubs with rusty rebar sticking up at the corners
+      if (hash2(b.cz + 3, b.cx) < 0.38 && floors >= 3) {
+        for (const [x, z] of P) {
+          const dd = Math.hypot(b.cx - x, b.cz - z) || 1, ix = x + ((b.cx - x) / dd) * 0.35, iz = z + ((b.cz - z) / dd) * 0.35;
+          pl.box(0.35, 0.5, 0.35, '#9a968c', ix, H + 0.9 + 0.25, iz);
+          for (let k = 0; k < 4; k++) pl.geom(unitCyl(4), '#5b3a26', ix + (k % 2 ? 0.1 : -0.1), H + 1.4 + 0.6, iz + (k > 1 ? 0.1 : -0.1), rand(-0.08, 0.08), 0, rand(-0.08, 0.08), 0.015, 1.2, 0.015);
+        }
+      }
+      // satellite dish
+      q = inside(0.8, 0.8);
+      if (q && rng() < 0.25) { pl.geom(unitCyl(4), '#777', q[0], H + 0.5, q[1], 0, 0, 0, 0.03, 1, 0.03); pl.geom(UNIT_HEMI, '#dcdcdc', q[0], H + 1.1, q[1], 1.1, rng() * 6, 0, 0.45, 0.15, 0.45); }
+    }
+    // rooftop billboard over a main road
+    if (floors >= 4 && floors <= 12 && rng() < 0.16) {
+      const w = walls.filter((x) => x.front && MAJOR.has(x.front.t) && x.len > 6).sort((a, c) => c.len - a.len)[0];
+      if (w) {
+        const bw = Math.min(w.len * 0.85, 10), bh = bw / 5, y0 = H + 2.2, cx = w.mx - w.nx * 1.2, cz = w.mz - w.nz * 1.2;
+        const [u0, u1, v0, v1] = T.signUV(randi(0, nGeneric));
+        ch.b(b.cx, b.cz, 'sign').wall(cx - w.dx * bw / 2, cz - w.dz * bw / 2, cx + w.dx * bw / 2, cz + w.dz * bw / 2, y0, y0 + bh, u0, u1, v0, v1);
+        pl.wall(cx + w.dx * bw / 2 - w.nx * 0.05, cz + w.dz * bw / 2 - w.nz * 0.05, cx - w.dx * bw / 2 - w.nx * 0.05, cz - w.dz * bw / 2 - w.nz * 0.05, y0, y0 + bh, 0, 0, 0, 0, '#3a3a3a');
+        for (const t of [-0.4, 0.4]) pl.box(0.12, y0 - H + bh * 0.5, 0.12, '#4a4a4a', cx + w.dx * bw * t - w.nx * 0.3, H + (y0 - H + bh * 0.5) / 2, cz + w.dz * bw * t - w.nz * 0.3);
+      }
     }
     // street-facing detail
     const balcony = hash2(b.cx, b.cz + 7);
@@ -230,7 +269,7 @@ export function createCity(scene, renderer, map) {
           pl.slab(bx, y, bz, w.dx, w.dz, w.nx, w.nz, bwid, 1.0, 0.14, color);
           pl.panel(bx + w.nx * 1.0, y + 0.62, bz + w.nz * 1.0, w.dx, w.dz, bwid, 0.95, railC, true);
           if (rng() < 0.3) pl.panel(bx + w.nx * 1.04, y + 0.85, bz + w.nz * 1.04, w.dx, w.dz, bwid * 0.6, rand(0.4, 0.8), pick(['#c0392b', '#2e86c1', '#f1c40f', '#ecf0f1', '#8e44ad', '#16a085', '#e67e22']));
-          if (rng() < 0.12) pl.box(0.8, 0.5, 0.3, '#e0e0e0', bx + w.nx * 0.2 + w.dx * 0.6, y + 1.9, bz + w.nz * 0.2 + w.dz * 0.6, 0, yaw, 0);
+          if (rng() < 0.3) pl.box(0.8, 0.5, 0.3, '#e0e0e0', bx + w.nx * 0.2 + w.dx * 0.6, y + 1.9, bz + w.nz * 0.2 + w.dz * 0.6, 0, yaw, 0);
         }
       }
     }
@@ -327,6 +366,41 @@ export function createCity(scene, renderer, map) {
             if (side > 0) sb.quad([I0[0], 0, I0[2]], [I1[0], 0, I1[2]], I1, I0, [[0, 0], [0.5, 0], [0.5, 0.1], [0, 0.1]], kc);
             else sb.quad([I1[0], 0, I1[2]], [I0[0], 0, I0[2]], I0, I1, [[0, 0], [0.5, 0], [0.5, 0.1], [0, 0.1]], kc);
           }
+        }
+      }
+    }
+    // dual carriageway: raised median (2 m+, kerbs painted black & yellow, grass and a row of trees) on the
+    // right of the one-way road, where the opposite carriageway is (left-hand traffic)
+    if (!elevated && r.med !== undefined) {
+      const inner = -(w / 2 - 1.0), outer = -(w / 2 + r.med + 0.05), top = 0.24;
+      const canon = pts[pts.length - 1].x - pts[0].x > 0 || (pts[pts.length - 1].x === pts[0].x && pts[pts.length - 1].z > pts[0].z);
+      for (const [a, b] of keepRanges(cum[cum.length - 1], cutsFor(r, cum), w * 0.7 + 3)) {
+        const sp = subPoly(pts, cum, a, b);
+        if (!touches(sp)) continue;
+        const Ns = normals(sp), spc = cumulative(sp);
+        for (let i = 1; i < sp.length; i++) {
+          const p = sp[i - 1], q = sp[i], np = Ns[i - 1], nq = Ns[i];
+          const mb = ch.b((p.x + q.x) / 2, (p.z + q.z) / 2, 'plain');
+          const I0 = [p.x + np[0] * inner, top, p.z + np[1] * inner], I1 = [q.x + nq[0] * inner, top, q.z + nq[1] * inner];
+          const O0 = [p.x + np[0] * outer, top, p.z + np[1] * outer], O1 = [q.x + nq[0] * outer, top, q.z + nq[1] * outer];
+          const Z = [[0, 0], [0, 0], [0, 0], [0, 0]];
+          mb.quad(O0, O1, I1, I0, Z, '#5f7d3c');                       // grass top
+          // kerb face toward this carriageway, painted in 1 m black / yellow blocks
+          const L = spc[i] - spc[i - 1], nb = Math.max(1, Math.round(L));
+          for (let k = 0; k < nb; k++) {
+            const t0 = k / nb, t1 = (k + 1) / nb, A = [I0[0] + (I1[0] - I0[0]) * t0, 0, I0[2] + (I1[2] - I0[2]) * t0], B = [I0[0] + (I1[0] - I0[0]) * t1, 0, I0[2] + (I1[2] - I0[2]) * t1];
+            const c = (Math.floor(spc[i - 1] + k) % 2) ? '#e0b520' : '#232323';
+            mb.quad([B[0], 0, B[2]], [A[0], 0, A[2]], [A[0], top, A[2]], [B[0], top, B[2]], Z, c);
+          }
+        }
+        if (!canon) continue; // the other carriageway plants the same trees
+        const tl = spc[spc.length - 1], mid = (inner + outer) / 2;
+        for (let s0 = 4 + hash2(pts[0].x, pts[0].z) * 6; s0 < tl - 3; s0 += rand(9, 14)) {
+          let i = 1; while (i < sp.length - 1 && spc[i] < s0) i++;
+          const p = sp[i - 1], q = sp[i], t = (s0 - spc[i - 1]) / ((spc[i] - spc[i - 1]) || 1), n = Ns[i];
+          const x = p.x + (q.x - p.x) * t + n[0] * mid, z = p.z + (q.z - p.z) * t + n[1] * mid;
+          if (rng() < 0.8) tree(x, z, rand(0.75, 1.1));
+          else { const pl = ch.b(x, z, 'plain'); for (let k = 0; k < 3; k++) pl.geom(UNIT_ICO, pick(['#3f6b2a', '#4d7c2f', '#5c8a34']), x + rand(-0.5, 0.5), top + 0.35, z + rand(-0.5, 0.5), 0, 0, 0, 0.55, 0.45, 0.55); }
         }
       }
     }
@@ -873,7 +947,18 @@ export function createCity(scene, renderer, map) {
     const ci = Math.floor(x / TS), cj = Math.floor(z / TS);
     for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const t = out.tiles.get(tileKey(ci + di, cj + dj)); if (t) yield t; }
     if (cur && cur.polyGrid && !out.tiles.has(tileKey(cur.i, cur.j))) yield cur; // tile being built
+    if (stat.polys.length || stat.circles.length) yield stat;
   }
+  // hand-made landmark colliders: polygon [[x,z],...] with a height, or a round column
+  out.addCollider = (P, H) => {
+    const xs = P.map((p) => p[0]), zs = P.map((p) => p[1]);
+    const poly = { P, H, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+    stat.polys.push(poly);
+    for (let i = Math.floor(poly.x0 / PC); i <= Math.floor(poly.x1 / PC); i++) for (let j = Math.floor(poly.z0 / PC); j <= Math.floor(poly.z1 / PC); j++) {
+      const k = i * 100000 + j; if (!stat.polyGrid.has(k)) stat.polyGrid.set(k, []); stat.polyGrid.get(k).push(poly);
+    }
+  };
+  out.addColumn = (x, z, r, top = 99) => stat.circles.push({ x, z, r, top });
   const polysAt = function* (x, z) {
     const k = Math.floor(x / PC) * 100000 + Math.floor(z / PC);
     for (const t of near(x, z)) for (const p of t.polyGrid.get(k) || []) yield p;
@@ -921,6 +1006,7 @@ export function createCity(scene, renderer, map) {
       if (Math.abs((t.i + 0.5) * TS - x) > r + TS || Math.abs((t.j + 0.5) * TS - z) > r + TS) continue;
       for (const p of t.polys) if (!seen.has(p) && p.x1 > x - r && p.x0 < x + r && p.z1 > z - r && p.z0 < z + r) { seen.add(p); res.push(p); }
     }
+    for (const p of stat.polys) if (p.x1 > x - r && p.x0 < x + r && p.z1 > z - r && p.z0 < z + r) res.push(p);
     return res;
   };
   out.groundAt = (x, z, y) => {

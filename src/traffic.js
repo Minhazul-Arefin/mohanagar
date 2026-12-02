@@ -114,7 +114,7 @@ export class Traffic {
   }
   pickLat(v) {
     const w = v.e.w, room = Math.max(0, w / 2 - v.halfW - 0.25);
-    if (v.e.oneway) v.lat = rand(-room, room) * 0.8;
+    if (v.e.oneway) v.lat = v.e.r.med !== undefined ? rand(Math.min(room, -room + 1.3), room) * 0.85 : rand(-room, room) * 0.8; // keep off the median (right side)
     else v.lat = Math.min(room, Math.max(0.2, w / 4 + (v.type === 'rickshaw' ? 0.6 : rand(-0.3, 0.3))));
   }
   place(v, snap = 0) {

@@ -6,7 +6,7 @@ Definitions live in `src/sectors.js`.
 
 | # | Sector | Rows / cols | Key places | Status |
 |---|---|---|---|---|
-| **1** | Motijheel · Ramna · Khilgaon | B / C | Khilgaon Flyover (spawn), Taltola Market, Shapla Chattar, Baitul Mukarram, Kamalapur, Stadium, Ramna, Shahbag, Dhaka University | 🔜 next |
+| **1** | Motijheel · Ramna · Khilgaon | B / C | Khilgaon Flyover (spawn), Taltola Market, Shapla Chattar, Baitul Mukarram, Kamalapur, Stadium, Ramna, Shahbag, Dhaka University | 🚧 first pass done — check it in game |
 | 2 | Puran Dhaka · Sadarghat | A / C | Sadarghat terminal, Ahsan Manzil, Babubazar Bridge, Gulistan, launches on the Buriganga | |
 | 3 | Dhanmondi · New Market · Mohammadpur | B / W | Dhanmondi Lake, New Market, Science Lab, Mohammadpur | |
 | 4 | Tejgaon · Hatirjheel · Mohakhali · Gulshan 1 | C / C | Hatirjheel lake & bridges, Mohakhali Flyover, Tejgaon, Gulshan 1 | |
@@ -28,3 +28,13 @@ Definitions live in `src/sectors.js`.
 3. **Street life** — the right vendors, traffic mix, people and props for that area.
 4. **Missions** — at least one story mission set there.
 5. **Check** — walk/drive it, fix glitches, then mark ✅ here.
+
+## Sector 1 — first pass (done)
+- **Landmarks** (`src/sector1.js`, hand-made on the real footprints): Baitul Mukarram (white cube on its podium, arcade, east gate),
+  Bangabandhu National Stadium (open bowl, running track, pitch, 4 floodlight towers — the old solid block is gone),
+  Kamalapur Station (40 umbrella shell roofs, glazed booking hall, platforms), Central Shaheed Minar (bowing central frame,
+  four side frames, red sun), Shapla Chattar (water-lily fountain in the roundabout).
+- **Buildings**: Motijheel / Dilkusha business district gets 10–24 floor towers where OSM has no height.
+- **Missions** (`src/missions.js`): *The Tea Parcel* (Taltola ↔ Kamalapur), *Shapla Run* (drive: Shapla Chattar → Baitul Mukarram →
+  Shaheed Minar), *Flowers for Ekushey* (on foot: Shahbag → DU → Shaheed Minar). Yellow beacon + **E** to start.
+- **Still to do**: Ramna Park / Shahbag details, Curzon Hall, Taltola market stalls, Khilgaon-specific street life, a visual check.

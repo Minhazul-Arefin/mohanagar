@@ -17,6 +17,8 @@ import { Player } from './player.js';
 import { createLandmarks } from './landmarks.js';
 import { Nav, BigMap } from './nav.js';
 import { makeSectors, sectorAt } from './sectors.js';
+import { sector1Plan, createSector1 } from './sector1.js';
+import { Missions } from './missions.js';
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -91,7 +93,7 @@ scene.add(sun, sun.target);
 await status('Loading Dhaka map…');
 const map = await loadMap('data/world/');
 await status('Preparing the city…');
-const city = createCity(scene, renderer, map);
+const city = createCity(scene, renderer, map, sector1Plan(map));
 const st = startSpot();
 const SX = +(Q.get('x') ?? st.x), SZ = +(Q.get('z') ?? st.z);
 await city.preload(SX, SZ, 480, (n, total) => status(`Building Dhaka… ${n} / ${total} blocks`));
@@ -113,6 +115,8 @@ for (const [name, files] of [['cng', ['cng_hd', 'cng']], ['rickshaw', ['rickshaw
         if (/glass|tint/i.test(m.name)) { m.color.set('#2c3b42'); m.map = null; m.transparent = true; m.opacity = 0.45; m.metalness = 0.2; m.roughness = 0.05; m.depthWrite = false; }
       }
     });
+    // the sports car is a left-hand-drive (US) model: mirror it so the steering wheel is on the right, as in Bangladesh
+    if (name === 'car') g.scene.scale.x = -1;
     const size = new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3());
     g.scene.userData = { len: size.z, wid: size.x };
     assets[name] = g.scene;
@@ -122,11 +126,12 @@ for (const [name, files] of [['cng', ['cng_hd', 'cng']], ['rickshaw', ['rickshaw
 for (const f of ['tony', 'jack']) { try { assets.jack = (await new GLTFLoader().loadAsync(`assets/models/${f}.glb`)).scene; break; } catch { /* next */ } }
 // pedestrians: rigged character pack (animated in code)
 await status('Loading people…');
-const PEOPLE = ["47_female", "48_female", "49_female", "50_female", "51_female", "52_female", "53_female", "54_female", "55_female", "57_female", "male_46", "male_47", "male_48", "male_49", "male_50", "male_51", "male_52", "male_53", "male_54", "male_55", "male_56", "male_57"];
+const PEOPLE = ["47_female", "48_female", "49_female", "50_female", "51_female", "52_female", "53_female", "54_female", "55_female", "57_female", "male_46", "male_47", "male_48", "male_49", "male_50", "male_51", "male_52", "male_53", "male_54", "male_55", "male_57"];
 const peopleTemplates = (await Promise.all(PEOPLE.map((n) => new GLTFLoader().loadAsync(`assets/models/people/${n}.glb`).then((g) => g.scene).catch(() => null)))).filter(Boolean);
 const traffic = new Traffic(scene, map, sound, { assets });
 await status('Launching boats at Sadarghat…');
 const landmarks = createLandmarks(scene, map, city);
+const sector1 = createSector1(scene, map, city);
 const people = new People(scene, map, { count: 110, templates: peopleTemplates });
 const minimap = new Minimap($('minimap'), map, city);
 const labels = map.pois.filter((p) => /marketplace|place_of_worship|school|college|park|playground|police|hospital|community_centre|bus_station/.test(p.a || ''));
@@ -252,6 +257,14 @@ async function taxi(x, z, name) {
   ld.remove(); travelling = false;
   if (Math.hypot(nav.dest?.x - x, nav.dest?.z - z) < 1) nav.setDestination(name, x, z, tx, tz);
 }
+// ---------- missions (yellow beacons, E to start) ----------
+let toastT = 0;
+const missions = new Missions(scene, map, nav, {
+  panel: (h) => { const el = $('mission'); if (el.innerHTML !== h) el.innerHTML = h; el.style.display = h ? 'block' : 'none'; },
+  toast: (h, sec) => { $('toast').innerHTML = h; $('toast').style.display = 'block'; toastT = sec; },
+  money: (m) => { $('money').textContent = m ? '৳ ' + m.toLocaleString('en-IN') : ''; },
+});
+addEventListener('keydown', (e) => { if (started && !bigmap.open && !e.repeat && (e.code === 'KeyE' || e.code === 'Backspace')) missions.key(e.code, player); });
 bigmap = new BigMap($('bigmap'), map, city, nav, {
   sectors,
   onTaxi: taxi,
@@ -320,6 +333,8 @@ function frame() {
   sound.setListener(player.pos.x, player.pos.z, -Math.sin(player.yaw), -Math.cos(player.yaw));
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);
   minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels, dt, nav);
+  missions.update(dt, t, player);
+  if (toastT > 0 && (toastT -= dt) <= 0) $('toast').style.display = 'none';
   const g = nav.update(dt, player.pos.x, player.pos.z), gps = $('gps');
   if (g && g.arrived) { gps.style.display = 'flex'; gps.querySelector('.txt').textContent = `✅ Arrived: ${g.arrived}`; gps.querySelector('.arrow').style.display = 'none'; setTimeout(() => { if (!nav.dest) gps.style.display = 'none'; }, 4000); }
   else if (g) {
@@ -340,4 +355,4 @@ function frame() {
   else { grade.uniforms.uTime.value = t % 100; composer.render(dt); }
 }
 frame();
-window.__game = { scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };
+window.__game = { missions, sector1, scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };

@@ -146,8 +146,8 @@ export function shopTexture(r) {
 
 // Shop signboards: [bangla, english, background, text colour]
 export const GENERIC_SIGNS = [
-  ['খিলগাঁও ফার্মেসী', 'Khilgaon Pharmacy', '#0a7d3b'],
-  ['তালতলা হোটেল ও রেস্টুরেন্ট', 'Taltola Hotel & Restaurant', '#b01e23', '#ffe066'],
+  ['লাজ ফার্মা', 'Lazz Pharma', '#0a7d3b'],
+  ['নিউ স্টার হোটেল ও রেস্টুরেন্ট', 'New Star Hotel & Restaurant', '#b01e23', '#ffe066'],
   ['মায়ের দোয়া স্টোর', 'Mayer Doa Store', '#1d4fa3'],
   ['বিসমিল্লাহ টেলিকম', 'Bismillah Telecom', '#e0a100', '#1a1a1a'],
   ['নিউ ঢাকা টেইলার্স', 'New Dhaka Tailors', '#6b2fa0'],
@@ -156,7 +156,7 @@ export const GENERIC_SIGNS = [
   ['আল-আমিন জেনারেল স্টোর', 'Al-Amin General Store', '#14532d'],
   ['ডিজিটাল ফটোকপি', 'Digital Photocopy & Print', '#1e3a8a'],
   ['চা-নাস্তা', 'Tea & Snacks', '#7c2d12', '#ffe8b0'],
-  ['খিলগাঁও ডায়াগনস্টিক সেন্টার', 'Khilgaon Diagnostic Centre', '#0369a1'],
+  ['পপুলার ডায়াগনস্টিক সেন্টার', 'Popular Diagnostic Centre', '#0369a1'],
   ['রহমান হার্ডওয়্যার', 'Rahman Hardware', '#3f3f46', '#facc15'],
   ['সোনালী জুয়েলার্স', 'Sonali Jewellers', '#a16207'],
   ['নিউ মডেল কোচিং সেন্টার', 'New Model Coaching Centre', '#be123c'],
@@ -164,11 +164,18 @@ export const GENERIC_SIGNS = [
   ['ফ্রেশ মিষ্টি ঘর', 'Fresh Mishti Ghor', '#db2777'],
   ['বাংলা ফ্যাশন', 'Bangla Fashion', '#7e22ce'],
   ['সিটি বেকারি', 'City Bakery', '#b45309'],
+  ['মা ফ্লেক্সিলোড ও বিকাশ', 'Flexiload · bKash', '#e2136e'],
+  ['হাজী বিরিয়ানি', 'Haji Biryani', '#7f1d1d', '#ffe8b0'],
+  ['আদর্শ লাইব্রেরি', 'Adarsha Library & Stationery', '#1e40af'],
+  ['রূপসা মোটরস', 'Rupsha Motors · Servicing', '#334155', '#fde047'],
+  ['শাপলা ক্লথ স্টোর', 'Shapla Cloth Store', '#0f766e'],
+  ['বাংলাদেশ কৃষি ব্যাংক', 'Bangladesh Krishi Bank', '#166534'],
 ];
-export const ATLAS_ROWS = 20, ATLAS_CELLS = 40;
+// 4 columns x 40 rows of 512x102 px signs in one 2048x4096 texture
+export const ATLAS_COLS = 4, ATLAS_ROWS = 40, ATLAS_CELLS = ATLAS_COLS * ATLAS_ROWS;
 export function signUV(k) {
-  const u0 = (k % 2) * 0.5, row = Math.floor(k / 2);
-  return [u0, u0 + 0.5, 1 - (row + 1) / ATLAS_ROWS, 1 - row / ATLAS_ROWS];
+  const u0 = (k % ATLAS_COLS) / ATLAS_COLS, row = Math.floor(k / ATLAS_COLS);
+  return [u0, u0 + 1 / ATLAS_COLS, 1 - (row + 1) / ATLAS_ROWS, 1 - row / ATLAS_ROWS];
 }
 function fit(x, text, weight, size, maxW) {
   let s = size;
@@ -178,15 +185,15 @@ const BG = ['#0a7d3b', '#b01e23', '#1d4fa3', '#6b2fa0', '#0d7f8c', '#c2410c', '#
 // signs = list of [main text, small text, bg, fg]
 export function signAtlas(r, signs) {
   const [c, x] = cv(2048, 4096);
-  const cw = 1024, ch = 4096 / ATLAS_ROWS;
+  const cw = 2048 / ATLAS_COLS, ch = 4096 / ATLAS_ROWS;
   signs.slice(0, ATLAS_CELLS).forEach((s, k) => {
-    const X = (k % 2) * cw, Y = Math.floor(k / 2) * ch;
+    const X = (k % ATLAS_COLS) * cw, Y = Math.floor(k / ATLAS_COLS) * ch;
     x.fillStyle = s[2] || BG[k % BG.length]; x.fillRect(X, Y, cw, ch);
-    x.strokeStyle = 'rgba(255,255,255,0.75)'; x.lineWidth = 6; x.strokeRect(X + 12, Y + 12, cw - 24, ch - 24);
+    x.strokeStyle = 'rgba(255,255,255,0.75)'; x.lineWidth = 3; x.strokeRect(X + 6, Y + 6, cw - 12, ch - 12);
     x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillStyle = s[3] || '#ffffff'; fit(x, s[0], 700, 100, cw - 90);
+    x.fillStyle = s[3] || '#ffffff'; fit(x, s[0], 700, 50, cw - 44);
     x.fillText(s[0], X + cw / 2, Y + ch * (s[1] ? 0.43 : 0.52));
-    if (s[1]) { x.fillStyle = 'rgba(255,255,255,0.85)'; fit(x, s[1], 500, 38, cw - 120); x.fillText(s[1], X + cw / 2, Y + ch * 0.8); }
+    if (s[1]) { x.fillStyle = 'rgba(255,255,255,0.85)'; fit(x, s[1], 500, 19, cw - 60); x.fillText(s[1], X + cw / 2, Y + ch * 0.8); }
     const g = x.createLinearGradient(0, Y, 0, Y + ch);
     g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(40,30,20,0.3)');
     x.fillStyle = g; x.fillRect(X, Y, cw, ch);

@@ -37,6 +37,7 @@ export class CityMap {
     this.drive = this.graph((r) => DRIVE.has(r.t));
     this.walk = this.graph((r) => !r.elev && r.t !== 'construction' && !r.t.startsWith('motorway'));
     this.buildIndex();
+    this.markMedians();
     this.buildRailLine();
     this.buildTileIndex();
   }
@@ -133,6 +134,32 @@ export class CityMap {
     const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1;
     const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2));
     return [Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t)), t];
+  }
+  // dual carriageways: a one-way main road with the opposite carriageway right beside it (on its right,
+  // since Bangladesh drives on the left) gets a raised, tree-planted median. r.med = half the gap between them.
+  markMedians() {
+    for (const r of this.roads) {
+      if (!r.o || r.elev || !MAJOR.has(r.t) || r.pts.length < 2) continue;
+      const gaps = []; let tried = 0;
+      const stepI = Math.max(1, Math.floor((r.pts.length - 1) / 6));
+      for (let i = 1; i < r.pts.length; i += stepI) {
+        const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 3) continue;
+        tried++;
+        const dx = (b.x - a.x) / L, dz = (b.z - a.z) / L, rx = -dz, rz = dx, mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+        let best = null;
+        for (const s of this.segsNear(mx + rx * (r.w / 2 + 2), mz + rz * (r.w / 2 + 2))) {
+          if (s.r === r || !s.r.o || s.r.elev) continue;
+          const sl = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1;
+          if (((s.bx - s.ax) * dx + (s.bz - s.az) * dz) / sl > -0.9) continue; // must run the other way
+          const [d] = CityMap.proj(s, mx, mz), side = (((s.ax + s.bx) / 2 - mx) * rx + ((s.az + s.bz) / 2 - mz) * rz);
+          if (side <= 0) continue;
+          const gap = d - r.w / 2 - s.w / 2;
+          if (gap < 6 && (best === null || gap < best)) best = gap;
+        }
+        if (best !== null) gaps.push(best);
+      }
+      if (tried && gaps.length >= tried * 0.5) { gaps.sort((p, q) => p - q); r.med = Math.max(0, gaps[gaps.length >> 1] / 2); }
+    }
   }
   nearestRoad(x, z, groundOnly = true) {
     let best = null, bd = 1e9;
