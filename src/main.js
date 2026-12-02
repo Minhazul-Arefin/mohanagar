@@ -102,8 +102,9 @@ const VEHICLE_MODELS = [
   ['rickshaw', 'rickshaw', ['rickshaw_hd'], 1],
   ['car', 'cubara', ['vehicles/cubara'], 1], ['car', 'sport', ['car_sport'], 0, { mirror: true }], ['car', 'liga', ['vehicles/liga'], 0],
   ['bus', 'citybus', ['vehicles/citybus'], 0.7], ['bus', 'schoolbus', ['vehicles/bus'], 0.3],
-  ['bike', 'yz450f', ['vehicles/yz450f'], 0, { paint: '#1f4fd1' }],
-  ['truck', 'garbage', ['vehicles/garbagetruck'], 0.3], ['truck', 'service', ['vehicles/rdservtruck'], 0.35], ['truck', 'postvan', ['vehicles/postvan'], 0.35],
+  ['bike', 'yz450f', ['vehicles/yz450f'], 0, { paint: '#1f4fd1' }], ['bike', 'motorcycle', ['vehicles/motorcycle'], 1],
+  ['cycle', 'cycle', ['vehicles/cycle'], 1, { paint: '#2b2b2b' }],
+  ['truck', 'decorated', ['vehicles/decotruck'], 1.2], ['truck', 'garbage', ['vehicles/garbagetruck'], 0.3], ['truck', 'service', ['vehicles/rdservtruck'], 0.35], ['truck', 'postvan', ['vehicles/postvan'], 0.35],
   ['ambulance', 'ambulance', ['vehicles/ambulance'], 1], ['police', 'police', ['vehicles/policesedan'], 1],
 ];
 const vehicles = {};
@@ -152,14 +153,18 @@ const PEOPLE = ["47_female", "48_female", "49_female", "50_female", "51_female",
 const bodies = {}; // name -> rigged character (also the outfits sold in the clothes shop)
 await Promise.all(PEOPLE.map((n) => new GLTFLoader().loadAsync(`assets/models/people/${n}.glb`).then((g) => { bodies[n] = g.scene; }).catch(() => null)));
 const peopleTemplates = PEOPLE.map((n) => bodies[n]).filter(Boolean);
-const traffic = new Traffic(scene, map, sound, { assets: vehicles });
+const traffic = new Traffic(scene, map, sound, { assets: vehicles, drivers: peopleTemplates });
 // props: shop displays, rifles (see CREDITS.md)
 const props = {};
 await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['mannequinA', 'props/mannequin_winter'], ['mannequinB', 'props/mannequin_oracle'], ['atelier', 'props/atelier']].map(async ([k, f, rotY]) => {
   try { const g = (await new GLTFLoader().loadAsync(`assets/models/${f}.glb`)).scene; if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); props[k] = w; } else props[k] = g; } catch { /* missing: skip */ }
 }));
 await status('Launching boats at Sadarghat…');
-const landmarks = createLandmarks(scene, map, city);
+const aircraft = {};
+await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9']].map(async ([k, rotY]) => {
+  try { const g = (await new GLTFLoader().loadAsync(`assets/models/aircraft/${k}.glb`)).scene; if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); aircraft[k] = w; } else aircraft[k] = g; } catch { /* missing */ }
+}));
+const landmarks = createLandmarks(scene, map, city, { aircraft });
 const sector1 = await createSector1(scene, map, city, props);
 const people = new People(scene, map, { count: 110, templates: peopleTemplates });
 const minimap = new Minimap($('minimap'), map, city);

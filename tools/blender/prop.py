@@ -17,6 +17,7 @@ ext = src.lower().rsplit('.', 1)[-1]
 if ext == 'fbx': bpy.ops.import_scene.fbx(filepath=src)
 elif ext in ('glb', 'gltf'): bpy.ops.import_scene.gltf(filepath=src)
 elif ext == 'obj': bpy.ops.wm.obj_import(filepath=src)
+elif ext == 'dae': bpy.ops.wm.collada_import(filepath=src)
 for act in list(bpy.data.actions): bpy.data.actions.remove(act)
 drop = re.compile(opt['drop'], re.I) if 'drop' in opt else None
 for o in list(bpy.context.scene.objects):
@@ -35,6 +36,7 @@ bpy.context.view_layer.objects.active = meshes[0]
 if len(meshes) > 1: bpy.ops.object.join()
 ob = bpy.context.object
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+if 'rotx' in opt: ob.rotation_euler = (math.radians(float(opt['rotx'])), 0, 0); bpy.ops.object.transform_apply(rotation=True)
 # face -Y
 rot = {'-Y': 0, '+X': -math.pi / 2, '+Y': math.pi, '-X': math.pi / 2}[opt.get('front', '-Y')]
 if rot: ob.rotation_euler = (0, 0, rot); bpy.ops.object.transform_apply(rotation=True)
@@ -43,16 +45,20 @@ def bounds():
     return mathutils.Vector([min(v[i] for v in vs) for i in range(3)]), mathutils.Vector([max(v[i] for v in vs) for i in range(3)])
 mn, mx = bounds()
 if 'height' in opt: k = float(opt['height']) / (mx.z - mn.z)
-elif 'length' in opt: i = 'XYZ'.index(opt.get('axis', 'Y').upper()); k = float(opt['length']) / (mx[i] - mn[i])
+elif 'length' in opt:
+    ax = opt.get('axis', 'Y').upper(); i = (0 if mx.x - mn.x > mx.y - mn.y else 1) if ax == 'AUTO' else 'XYZ'.index(ax)
+    k = float(opt['length']) / (mx[i] - mn[i])
 else: k = 1
 ob.scale = (k, k, k); bpy.ops.object.transform_apply(scale=True)
 mn, mx = bounds()
-ob.location = (-(mn.x + mx.x) / 2, -(mn.y + mx.y) / 2, -mn.z if 'length' not in opt else -(mn.z + mx.z) / 2)
+ob.location = (-(mn.x + mx.x) / 2, -(mn.y + mx.y) / 2, -mn.z if opt.get('ground', '1') == '1' else -(mn.z + mx.z) / 2)
 bpy.ops.object.transform_apply(location=True)
 # --basecolor / --normal FILE: attach textures that the source file lost
+if ('basecolor' in opt) and not [m for m in ob.data.materials if m]:  # no material at all: make one
+    mm = bpy.data.materials.new('Body'); mm.use_nodes = True; ob.data.materials.append(mm)
 for key, sock in (('basecolor', 'Base Color'), ('normal', 'Normal')):
     if key not in opt: continue
-    img = bpy.data.images.load(opt[key])
+    img = bpy.data.images.load(opt[key]); img.pixels[0]  # load now, so it isn't mistaken for a missing image
     if key == 'normal': img.colorspace_settings.name = 'Non-Color'
     for m in ob.data.materials:
         if not m or not m.use_nodes: continue

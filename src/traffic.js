@@ -4,6 +4,12 @@ import * as THREE from 'three';
 import { VEHICLES, crewGeo } from './models.js';
 import { rng, rand, pick } from './util.js';
 import { MAJOR } from './map.js';
+import { Rig } from './rig.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+
+// where the driver sits: x (+ = left side), root height, z as a fraction of half the length; wheel = hands forward
+const SEAT = { car: [-0.38, 0.08, 0.05, 1], police: [-0.38, 0.08, 0.05, 1], ambulance: [-0.5, 0.55, 0.62, 1], bus: [-0.55, 0.85, 0.8, 1], truck: [-0.5, 0.85, 0.72, 1],
+  cng: [0, 0.22, 0.25, 1], rickshaw: [0, 0.42, 0.45, 0], bike: [0, 0.32, -0.05, 0], cycle: [0, 0.3, -0.05, 0] };
 
 export const VMAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.2, side: THREE.DoubleSide });
 // night lights: one additive mesh per vehicle (lamps + light pool on the road), hidden by day
@@ -49,12 +55,13 @@ const ALLOW = {
   rickshaw: (e) => !e.r.elev && e.r.t !== 'primary_link',
   bike: () => true,
   truck: (e) => isBig(e),
+  cycle: (e) => !e.r.elev && !e.r.t.startsWith('motorway'),
   ambulance: (e) => e.r.t !== 'pedestrian' && e.w >= 5,
   police: (e) => e.r.t !== 'pedestrian',
 };
 // everyday traffic only (premium cars and bikes are sold in the showroom); every vehicle is an imported model
-const MIX_BIG = [['car', 0.34], ['bus', 0.18], ['cng', 0.26], ['rickshaw', 0.14], ['truck', 0.06], ['ambulance', 0.012], ['police', 0.012]];
-const MIX_SMALL = [['rickshaw', 0.62], ['cng', 0.24], ['car', 0.14]];
+const MIX_BIG = [['car', 0.3], ['bus', 0.16], ['cng', 0.22], ['rickshaw', 0.12], ['bike', 0.1], ['truck', 0.07], ['cycle', 0.02], ['ambulance', 0.012], ['police', 0.012]];
+const MIX_SMALL = [['rickshaw', 0.5], ['cng', 0.2], ['car', 0.1], ['bike', 0.1], ['cycle', 0.1]];
 function weighted(mix) { let r = rng(); for (const [k, w] of mix) if ((r -= w) <= 0) return k; return mix[0][0]; }
 
 export class Traffic {
@@ -62,6 +69,7 @@ export class Traffic {
     this.scene = scene; this.map = map; this.sound = sound;
     this.count = opts.count ?? 150; this.R = opts.radius ?? 260;
     this.vehicles = []; this.pools = {}; this.o = {}; this.nextId = 0; this.assets = opts.assets || {};
+    this.driverTpl = opts.drivers || []; this.driverPool = []; this.driverCount = 0; this.driverT = 0;
   }
   // imported models of a type: [{ scene, len, wid, w, name }]
   pickAsset(type, name) {
@@ -73,7 +81,7 @@ export class Traffic {
   model(type, name) {
     const a = this.pickAsset(type, name);
     if (a) {
-      const sp = { cng: [6.5, 9], rickshaw: [2.8, 3.8], car: [8, 12], truck: [6, 8.5], ambulance: [9, 12], police: [9, 12] }[type] || [6, 9];
+      const sp = { cng: [6.5, 9], rickshaw: [2.8, 3.8], cycle: [3, 4.2], bike: [8, 11], car: [8, 12], truck: [6, 8.5], ambulance: [9, 12], police: [9, 12] }[type] || [6, 9];
       return { asset: this.variant(type, a), len: a.len, wid: a.wid, speed: rand(...sp), horn: type === 'rickshaw' ? 'bell' : type === 'truck' || type === 'ambulance' ? 'bus' : type === 'police' ? 'car' : type, type, crew: false };
     }
     return null; // no model for this type: don't spawn one
@@ -131,11 +139,16 @@ export class Traffic {
   // a few colour variants of an imported model (cars get their own paint)
   variant(type, a) {
     const list = ((this.variants ||= {})[a.name] ||= []);
-    if (list.length >= (type === 'car' ? 5 : 1)) return pick(list);
+    if (list.length >= (type === 'car' ? 8 : 1)) return pick(list);
     const o = a.scene.clone(true);
-    if (type === 'car') {
-      const paint = pick(['#e8e8e8', '#c9ccd1', '#1d1f24', '#8a1c1c', '#24416b', '#d9a441', '#5a6b4a']);
-      o.traverse((m) => { if (m.isMesh) m.material = [].concat(m.material).map((x) => (/carpaint/i.test(x.name) ? Object.assign(x.clone(), { color: new THREE.Color(paint) }) : x)); if (m.isMesh && m.material.length === 1) m.material = m.material[0]; });
+    if (type === 'car') { // a different paint job each time (models without a 'carpaint' material get tinted)
+      const paint = pick(['#e8e8e8', '#c9ccd1', '#1d1f24', '#8a1c1c', '#24416b', '#d9a441', '#5a6b4a', '#f4f4f4', '#6b3a1e', '#3f7fbf']);
+      const named = []; o.traverse((m) => { if (m.isMesh) [].concat(m.material).forEach((x) => { if (/carpaint/i.test(x.name)) named.push(x); }); });
+      o.traverse((m) => {
+        if (!m.isMesh) return;
+        m.material = [].concat(m.material).map((x) => { if (named.length ? !/carpaint/i.test(x.name) : /glass|window|decal|optic|light/i.test(x.name)) return x; const c = x.clone(); c.color.set(named.length ? paint : new THREE.Color(paint).lerp(new THREE.Color('#ffffff'), 0.45)); return c; });
+        if (m.material.length === 1) m.material = m.material[0];
+      });
     }
     list.push(o); return o;
   }
@@ -181,13 +194,35 @@ export class Traffic {
   }
   remove(v) { this.scene.remove(v.mesh); }
 
+  // people from the character pack drive the vehicles near the player (a pool of 24, moved around as you go)
+  seatDriver(v) {
+    let d = this.driverPool.pop();
+    if (!d && this.driverCount < 24 && this.driverTpl.length) { d = new Rig(cloneSkinned(pick(this.driverTpl))); if (!d.ok) return; this.driverCount++; }
+    if (!d) return;
+    const [sx, sy, sz, wheel] = SEAT[v.type] || SEAT.car;
+    d.root.position.set(sx * v.halfW * 2, sy, sz * v.halfLen); d.root.rotation.set(0, 0, 0);
+    v.mesh.add(d.root); v.mesh.updateMatrixWorld(true);
+    d.pose(0, 0, 0, false);
+    for (const s of ['Left', 'Right']) { d.turn(s + 'UpLeg', ['x', wheel ? -1.45 : -1.2]); d.turn(s + 'Leg', ['x', wheel ? 1.45 : 1.3]); }
+    d.aim(wheel ? -0.35 : -0.55, true);
+    v.driver = d;
+  }
+  dropDriver(v) { if (!v.driver) return; v.mesh.remove(v.driver.root); this.driverPool.push(v.driver); v.driver = null; }
+  assignDrivers(p) {
+    const near = this.vehicles.filter((v) => !v.player && !v.owned && !v.parked && SEAT[v.type] && Math.abs(v.pos.x - p.x) + Math.abs(v.pos.z - p.z) < 170)
+      .sort((a, b) => Math.hypot(a.pos.x - p.x, a.pos.z - p.z) - Math.hypot(b.pos.x - p.x, b.pos.z - p.z)).slice(0, 24);
+    const keep = new Set(near);
+    for (const v of this.vehicles) if (v.driver && !keep.has(v)) this.dropDriver(v);
+    for (const v of near) if (!v.driver) this.seatDriver(v);
+  }
   update(dt, t, player, peds, gates) {
     const V = this.vehicles;
+    if ((this.driverT -= dt) <= 0) { this.driverT = 0.5; this.assignDrivers(player); }
     // keep the bubble around the player full
     for (let i = V.length - 1; i >= 0; i--) {
       const v = V[i];
       if (v.player || v.passenger || v.owned) continue;
-      if (Math.hypot(v.pos.x - player.x, v.pos.z - player.z) > this.R + 40) { this.remove(v); V.splice(i, 1); }
+      if (Math.hypot(v.pos.x - player.x, v.pos.z - player.z) > this.R + 40) { this.dropDriver(v); this.remove(v); V.splice(i, 1); }
     }
     for (let k = 0; k < 4 && V.length < this.count; k++) this.spawn(player.x, player.z, V.length < this.count * 0.5 ? 15 : this.R * 0.55, this.R);
 

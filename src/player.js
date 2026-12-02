@@ -12,11 +12,12 @@ export const DRIVE = {
   truck: { max: 18, acc: 2.6, brake: 9, turn: 0.95, grip: 5, mass: 8000, roll: 0.06, cam: 12, h: 3.0 },
   ambulance: { max: 24, acc: 5, brake: 13, turn: 1.3, grip: 6, mass: 3000, roll: 0.08, cam: 9, h: 2.4 },
   police: { max: 30, acc: 8, brake: 16, turn: 1.8, grip: 7.5, mass: 1500, roll: 0.06, cam: 7.5, h: 1.5 },
+  cycle: { max: 6.5, acc: 1.6, brake: 6, turn: 2.0, grip: 7, mass: 90, roll: 0.4, cam: 4.5, h: 1.4 },
   cng: { max: 15, acc: 3.6, brake: 10, turn: 1.9, grip: 6, mass: 450, roll: 0.1, cam: 6.5, h: 1.8 },
   rickshaw: { max: 7.5, acc: 1.6, brake: 6, turn: 1.6, grip: 5, mass: 180, roll: 0.08, cam: 6, h: 2.0 },
   bike: { max: 24, acc: 6.5, brake: 14, turn: 2.3, grip: 8, mass: 200, roll: 0.5, cam: 5, h: 1.5 },
 };
-const NAME = { car: 'car', bus: 'bus', truck: 'truck', ambulance: 'ambulance', police: 'police car', cng: 'CNG', rickshaw: 'rickshaw', bike: 'motorbike' };
+const NAME = { car: 'car', bus: 'bus', truck: 'truck', ambulance: 'ambulance', police: 'police car', cng: 'CNG', rickshaw: 'rickshaw', bike: 'motorbike', cycle: 'bicycle' };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Player {
@@ -77,6 +78,7 @@ export class Player {
 
   enter(v) {
     v.player = true; v.parked = false; v.passenger = false; v.slide = null;
+    if (v.driver) this.traffic.dropDriver(v); // the driver gets out
     v.vx = v.fx * v.speed; v.vz = v.fz * v.speed; v.yawRate = 0;
     if (v.mesh.isGroup && v.mesh.children[1] && !v.crewOff) { v.mesh.children[1].visible = false; v.crewOff = true; } // driver steps out
     this.veh = v; this.mode = 'drive'; this.av.group.visible = false;
@@ -246,7 +248,7 @@ export class Player {
     const gb = this.city.groundAt(v.pos.x - fx * v.halfLen, v.pos.z - fz * v.halfLen, v.pos.y).y;
     // suspension feel: lean out of corners (bikes lean in), squat when accelerating, dive when braking
     const latA = v.yawRate * vf, lonA = (vf - vf0) / Math.max(dt, 1e-3);
-    const rollT = v.type === 'bike' ? Math.max(-0.5, Math.min(0.5, -latA * 0.035)) : Math.max(-P.roll, Math.min(P.roll, latA * 0.012));
+    const rollT = v.type === 'bike' || v.type === 'cycle' ? Math.max(-0.5, Math.min(0.5, -latA * 0.035)) : Math.max(-P.roll, Math.min(P.roll, latA * 0.012));
     const pitchT = Math.max(-0.05, Math.min(0.05, -lonA * 0.006));
     v.roll = (v.roll || 0) + (rollT - (v.roll || 0)) * Math.min(1, dt * 6);
     v.pitchA = (v.pitchA || 0) + (pitchT - (v.pitchA || 0)) * Math.min(1, dt * 5);
@@ -264,7 +266,7 @@ export class Player {
   fly(dt, started) {
     const p = this.plane, m = p.mesh, k = started ? this.keys : {};
     p.thr = Math.max(0, Math.min(1, p.thr + ((k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0)) * dt * 0.6));
-    p.speed += (p.thr * 16 - p.speed * p.speed * 0.0018 - (p.ground && k.KeyS ? 8 : 0)) * dt; p.speed = Math.max(0, p.speed);
+    p.speed += (p.thr * (p.thrust || 16) - p.speed * p.speed * 0.0018 - (p.ground && k.KeyS ? 8 : 0)) * dt; p.speed = Math.max(0, p.speed);
     const lift = Math.min(1, Math.max(0, (p.speed - 38) / 20));
     const pin = (k.ArrowUp ? 1 : 0) - (k.ArrowDown ? 1 : 0);
     p.pitch += (pin * 0.7 * lift - (p.ground ? p.pitch * 3 : pin ? 0 : p.pitch * 0.5)) * dt; // lets go: eases back to level p.pitch = Math.max(-0.6, Math.min(0.6, p.pitch));
@@ -333,7 +335,7 @@ export class Player {
 
   hint() {
     if (this.flyMsgT > 0) { this.flyMsgT -= 0.3; return this.flyMsg; }
-    if (this.mode === 'fly') { const p = this.plane; return `✈️ ${Math.round(p.speed * 3.6)} km/h · altitude ${Math.round(p.mesh.position.y)} m · throttle ${Math.round(p.thr * 100)}% · W/S throttle · A/D turn · ↑/↓ nose${p.ground && p.speed < 6 ? ' · F get out' : ''}`; }
+    if (this.mode === 'fly') { const p = this.plane; return `${{ j7: '🛩️ J-7', c17: '✈️ C-17', a310: '✈️ A310', dc9: '✈️ DC-9' }[p.kind] || '✈️'} ${Math.round(p.speed * 3.6)} km/h · altitude ${Math.round(p.mesh.position.y)} m · throttle ${Math.round(p.thr * 100)}% · W/S throttle · A/D turn · ↑/↓ nose${p.ground && p.speed < 6 ? ' · F get out' : ''}`; }
     if (this.mode === 'walk' && this.nearPlane()) return '✈️ F board the aircraft';
     if (this.edgeT > 0) return '🌊 You have reached the edge of Mohanagar — the rivers ring the city. Turn back!';
     if (this.mode === 'drive') {

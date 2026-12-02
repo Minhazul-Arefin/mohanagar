@@ -84,7 +84,7 @@ function airliner() {
   return { geo: b.build(), len: 40, wid: 36 };
 }
 
-export function createLandmarks(scene, map, city) {
+export function createLandmarks(scene, map, city, opts = {}) {
   seed(4242);
   const out = { boats: [], planes: [], update() {} };
   const water = city.bigAreas.filter((a) => a.k === 'water');
@@ -189,15 +189,21 @@ export function createLandmarks(scene, map, city) {
       out.riverPath = path;
     }
   }
-  // ---- airliners on the aprons ----
+  // ---- aircraft on the aprons: your models (Biman A310, DC-9 at the airport; J-7s and C-17s at the air bases) ----
+  const AC = opts.aircraft || {};
   for (const a of city.bigAreas.filter((x) => x.k === 'apron')) {
     const area = (a.x1 - a.x0) * (a.z1 - a.z0); if (area < 8000) continue;
+    const lat = map.origin[0] - ((a.z0 + a.z1) / 2) / 110540, military = lat < 23.8 || lat > 23.85; // Tejgaon / Kurmitola side
+    const pool = (military ? [['j7', 3], ['c17', 1]] : [['a310', 2], ['dc9', 1]]).filter(([k]) => AC[k]);
     const n = Math.min(6, Math.floor(area / 15000) + 1);
     for (let k = 0, tries = 0; k < n && tries < 60; tries++) {
       const x = rand(a.x0 + 25, a.x1 - 25), z = rand(a.z0 + 25, a.z1 - 25);
       if (!pointIn(a.P, x, z)) continue;
-      const m = airliner(), mesh = new THREE.Mesh(m.geo, MAT);
-      mesh.position.set(x, 0, z); mesh.rotation.y = rand(0, 6.28); mesh.rotation.order = 'YXZ'; mesh.castShadow = true; scene.add(mesh); k++; out.planes.push({ mesh, home: mesh.position.clone() });
+      let mesh, kind = 'airliner';
+      if (pool.length) { let r = rng() * pool.reduce((s2, p) => s2 + p[1], 0); kind = pool.find((p) => (r -= p[1]) <= 0)?.[0] || pool[0][0]; mesh = AC[kind].clone(true); }
+      else { const m = airliner(); mesh = new THREE.Mesh(m.geo, MAT); }
+      mesh.position.set(x, 0, z); mesh.rotation.y = rand(0, 6.28); mesh.rotation.order = 'YXZ'; mesh.traverse((o) => (o.castShadow = true)); scene.add(mesh); k++;
+      out.planes.push({ mesh, home: mesh.position.clone(), kind, thrust: kind === 'j7' ? 34 : kind === 'c17' ? 18 : 16 });
     }
   }
   out.update = (dt, t) => {

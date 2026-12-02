@@ -4,6 +4,7 @@ import { MAJOR } from './map.js';
 export const LANDMARKS = [
   ['Jatiya Sangsad Bhaban (Parliament)', 23.7625, 90.3784],
   ['Hazrat Shahjalal Intl. Airport', 23.8433, 90.3978],
+  ['Tejgaon Air Base (old airport)', 23.7765, 90.3870],
   ['Sadarghat Launch Terminal', 23.7058, 90.4093],
   ['Ahsan Manzil', 23.7086, 90.4061],
   ['Lalbagh Fort', 23.7189, 90.3882],
