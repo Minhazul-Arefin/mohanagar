@@ -24,6 +24,9 @@ import { Combat, WEAPONS } from './combat.js';
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
+// if anything breaks while loading, show it instead of hanging on the loading screen
+const showErr = (m) => { const el = document.getElementById('loading'); if (el) { el.style.color = '#b00020'; el.textContent = '⚠️ Error while loading: ' + m + ' — please send this message to the developer.'; } };
+addEventListener('error', (e) => showErr(e.message)); addEventListener('unhandledrejection', (e) => showErr(e.reason?.message || e.reason));
 const status = (t) => { $('loading').textContent = t; return new Promise((r) => setTimeout(r, 0)); };
 try { await Promise.race([document.fonts.load('700 64px "Hind Siliguri"'), new Promise((r) => setTimeout(r, 3000))]); } catch { /* fallback font */ }
 
@@ -349,12 +352,11 @@ const combat = new Combat(scene, {
 shops.combat = combat; missions.combat = combat;
 // map legend: where to buy things, where to fly, where the missions start
 const ICON = { cars: ['🚗', 'buy cars, bikes, autos'], guns: ['🔫', 'weapons, ammo, armour'], clothes: ['👕', 'outfits'] };
-bigmap.pois = [
+const mapPois = [
   ...shops.list.map((s) => ({ n: s.name[1].split(' · ')[0], x: s.door.x, z: s.door.z, color: s.color, icon: ICON[s.id][0], sub: ICON[s.id][1] })),
   ...airfields.map((a) => ({ n: a.n, x: a.p.x, z: a.p.z, color: '#455a64', icon: '✈', sub: 'F to board' })),
   ...missions.list.map((m) => ({ n: m.title.split(' · ')[1] || m.title, x: missions.pos[m.start].x, z: missions.pos[m.start].z, color: '#e0a800', icon: '!', sub: `mission · ৳${m.reward}` })),
 ];
-bigmap.renderList();
 combat.onDown = () => {
   if (missions.active) missions.end(false);
   const fee = Math.min(missions.money, 300); missions.money -= fee; missions.saveGame(); missions.ui.money(missions.money);
@@ -375,6 +377,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' || e.code === 'Backspace') missions.key(e.code, player);
 });
 bigmap = new BigMap($('bigmap'), map, city, nav, {
+  pois: mapPois,
   sectors,
   onTaxi: taxi,
   getPlayer: () => ({ x: player.pos.x, z: player.pos.z, yaw: player.yaw }),
