@@ -12,8 +12,17 @@
 | Pedestrians (22 characters, "Characters Extras 01") | `assets/models/people/*.glb` | _author to be confirmed_ | _link to be added_ |
 | Player character (Jack, fallback) | `assets/models/jack.glb` | _author to be confirmed_ | Sketchfab — _link to be added_ |
 | Sports car | `assets/models/car_sport.glb` | [Jiaxing (saitoyang)](https://sketchfab.com/saitoyang) | [Toyota Supra on Sketchfab](https://sketchfab.com/3d-models/toyota-supra-b7616ec43ecf4ffd8ed810d94f15eea6) — [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) |
+| AK-47 rifle | `assets/models/props/ak47.glb` | [Nneako](https://sketchfab.com/nickolasa.mcintosh) | [AK-47 Assault rifle](https://sketchfab.com/3d-models/ak-47-assault-rifle-948f6b1beeb749759b91bf1d5a6db481) — CC BY |
+| AK-12 SK carbine | `assets/models/props/ak12sk.glb` | [D_U](https://sketchfab.com/DU1701) | [low-poly AK-12 SK](https://sketchfab.com/3d-models/low-poly-ak-12-sk-2437e2f3c2f641cbbff0816a78da5416) — CC BY |
+| Mannequin "Winter Poise" (made with Meshy AI) | `assets/models/props/mannequin_winter.glb` | Grauwolf | Sketchfab — CC BY (as given by the uploader) · _link to be added_ |
+| Mannequin "Eirvanna, the Ivory Frost Oracle" | `assets/models/props/mannequin_oracle.glb` | _author to be confirmed_ | Sketchfab — CC · _link to be added_ |
+| Clothes-shop building "Stone Atelier" | `assets/models/props/atelier.glb` | _author to be confirmed_ (plants: Rico Cilliers / Poly Haven, CC0) | Sketchfab — CC · _link to be added_ |
+| Yellow auto-rickshaw ("Chennai Auto") | `assets/models/vehicles/chennai_auto.glb` | _author to be confirmed_ | Sketchfab — CC · _link to be added_ |
+| Yamaha YZ450F dirt bike | `assets/models/vehicles/yz450f.glb` | Res1n | Sketchfab — CC · _link to be added_ |
+| Traffic pack: city bus, school bus, garbage truck, service truck, post van, ambulance, police sedan, Cubara, Liga | `assets/models/vehicles/*.glb` | _author to be confirmed_ | Sketchfab "Traffic AI Vehicles (lowpoly)" — CC · _link to be added_ |
 
-Models were reduced in polygon count, the character was rescaled and is animated in code;, rescaled and re-oriented for real-time use.
+Models were reduced in polygon count, rescaled and re-oriented for real-time use (tools/blender/*.py); characters are animated in code.
+Not used: downloads that turned out to be pirated or ripped from commercial games (Lamborghini Veneno, Yamaha R15 — DesireFX re-uploads; BMW M6 patrol, Apollo EVO, FrankNStein, Bugatti Veyron — racing-game rips; PP-19 Vityaz — Escape from Tarkov rip).
 Vehicle brand names and designs belong to their respective owners; this is a free, non-commercial fan project.
 
 ## Libraries & fonts

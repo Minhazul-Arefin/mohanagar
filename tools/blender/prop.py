@@ -1,0 +1,82 @@
+"""Make a downloaded static model (prop, statue, mannequin, building, weapon) game-ready.
+
+blender -b -P prop.py -- IN OUT [--height 1.7 | --length 0.9 --axis Y] [--front -Y] [--tris 20000] [--tex 1024] [--drop regex] [--dropimg regex] [--basecolor img] [--normal img]
+
+- height: scale so the model is this tall.  length+axis: scale so its extent along axis (X/Y/Z, Blender axes) is this long.
+- front: Blender axis the model's front faces (+X, -X, +Y, -Y); it is turned so the front faces -Y (= +Z in three.js).
+- The model is centred on X/Y and stands on Z = 0. Decimated to the triangle budget, textures shrunk to tex px, WebP.
+"""
+import bpy, sys, re, math, mathutils
+
+a = sys.argv[sys.argv.index('--') + 1:]
+src, dst = a[0], a[1]
+opt = {a[i][2:]: a[i + 1] for i in range(2, len(a) - 1, 2)}
+TRIS, TEX = int(opt.get('tris', 20000)), int(opt.get('tex', 1024))
+bpy.ops.wm.read_factory_settings(use_empty=True)
+ext = src.lower().rsplit('.', 1)[-1]
+if ext == 'fbx': bpy.ops.import_scene.fbx(filepath=src)
+elif ext in ('glb', 'gltf'): bpy.ops.import_scene.gltf(filepath=src)
+elif ext == 'obj': bpy.ops.wm.obj_import(filepath=src)
+for act in list(bpy.data.actions): bpy.data.actions.remove(act)
+drop = re.compile(opt['drop'], re.I) if 'drop' in opt else None
+for o in list(bpy.context.scene.objects):
+    if o.type != 'MESH' or (drop and (drop.search(o.name) or any(drop.search(s.material.name) for s in o.material_slots if s.material))):
+        if o.type != 'MESH' and any(c.type == 'MESH' for c in o.children_recursive): continue
+        bpy.data.objects.remove(o, do_unlink=True)
+meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+# bake parents/empties into the meshes, then join
+for o in meshes:
+    mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw
+for o in list(bpy.context.scene.objects):
+    if o.type != 'MESH': bpy.data.objects.remove(o, do_unlink=True)
+bpy.ops.object.select_all(action='DESELECT')
+for o in meshes: o.select_set(True)
+bpy.context.view_layer.objects.active = meshes[0]
+if len(meshes) > 1: bpy.ops.object.join()
+ob = bpy.context.object
+bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+# face -Y
+rot = {'-Y': 0, '+X': -math.pi / 2, '+Y': math.pi, '-X': math.pi / 2}[opt.get('front', '-Y')]
+if rot: ob.rotation_euler = (0, 0, rot); bpy.ops.object.transform_apply(rotation=True)
+def bounds():
+    vs = [v.co for v in ob.data.vertices]
+    return mathutils.Vector([min(v[i] for v in vs) for i in range(3)]), mathutils.Vector([max(v[i] for v in vs) for i in range(3)])
+mn, mx = bounds()
+if 'height' in opt: k = float(opt['height']) / (mx.z - mn.z)
+elif 'length' in opt: i = 'XYZ'.index(opt.get('axis', 'Y').upper()); k = float(opt['length']) / (mx[i] - mn[i])
+else: k = 1
+ob.scale = (k, k, k); bpy.ops.object.transform_apply(scale=True)
+mn, mx = bounds()
+ob.location = (-(mn.x + mx.x) / 2, -(mn.y + mx.y) / 2, -mn.z if 'length' not in opt else -(mn.z + mx.z) / 2)
+bpy.ops.object.transform_apply(location=True)
+# --basecolor / --normal FILE: attach textures that the source file lost
+for key, sock in (('basecolor', 'Base Color'), ('normal', 'Normal')):
+    if key not in opt: continue
+    img = bpy.data.images.load(opt[key])
+    if key == 'normal': img.colorspace_settings.name = 'Non-Color'
+    for m in ob.data.materials:
+        if not m or not m.use_nodes: continue
+        nt = m.node_tree; bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+        if not bsdf: continue
+        t = nt.nodes.new('ShaderNodeTexImage'); t.image = img
+        if key == 'normal':
+            nm = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(t.outputs['Color'], nm.inputs['Color']); nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+        else: nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+ob.data.calc_loop_triangles(); n0 = len(ob.data.loop_triangles)
+if n0 > TRIS:
+    md = ob.modifiers.new('dec', 'DECIMATE'); md.ratio = TRIS / n0; md.use_collapse_triangulate = True
+    bpy.ops.object.modifier_apply(modifier='dec')
+for img in bpy.data.images:
+    if img.size[0] > TEX: img.scale(TEX, max(1, int(TEX * img.size[1] / img.size[0])))
+# drop images that failed to load or can't be saved (missing files break the browser loader)
+for img in list(bpy.data.images):
+    if img.size[0] == 0 or not img.has_data or ('dropimg' in opt and re.search(opt['dropimg'], img.name)):
+        for m in bpy.data.materials:
+            if m.use_nodes:
+                for n in list(m.node_tree.nodes):
+                    if n.type == 'TEX_IMAGE' and n.image == img: m.node_tree.nodes.remove(n)
+        bpy.data.images.remove(img)
+ob.data.calc_loop_triangles()
+mn, mx = bounds()
+bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_image_format='WEBP', export_yup=True, export_animations=False)
+print(f'PROP {dst}: tris {n0} -> {len(ob.data.loop_triangles)}, size {mx.x - mn.x:.2f} x {mx.y - mn.y:.2f} x {mx.z - mn.z:.2f} m')

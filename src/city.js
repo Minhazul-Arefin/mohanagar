@@ -5,7 +5,7 @@ import { GeoBuilder, UNIT_SPHERE, UNIT_HEMI, UNIT_ICO, unitCyl } from './geo.js'
 import * as T from './textures.js';
 import { rng, rand, randi, pick, hash2, seed } from './util.js';
 import { MAJOR, CityMap } from './map.js';
-import { VEHICLES, outfit, personUpper, legGeo, armGeo } from './models.js';
+import { outfit, personUpper, legGeo, armGeo } from './models.js';
 
 const PALETTE = ['#d6cab3', '#c9b898', '#ddd2bd', '#b7c0bc', '#d3b7a6', '#c2a991', '#acb2b5', '#d9cda6', '#c79a8c',
   '#9bb2a7', '#dcd8cf', '#b8a48c', '#a8967d', '#d4bd98', '#93a5b8', '#c3b2c6', '#9c988f', '#aaa69c', '#bcc4ad', '#c9c0b0', '#b0aba0'];
@@ -91,11 +91,22 @@ export function createCity(scene, renderer, map, opts = {}) {
   const addCircle = (x, z, r, top = 99) => { if (ch.inside(x, z)) cur.circles.push({ x, z, r, top }); };
   // parked vehicles share a few models per type: drawn as instances, not copied into the tile mesh
   const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _y4 = new THREE.Vector3(0, 1, 0), _p4 = new THREE.Vector3(), _s4 = new THREE.Vector3(1, 1, 1);
-  const instance = (geo, x, y, z, yaw) => {
+  const geoKey = new Map(); // one instancing key per shared geometry (+ material)
+  const keyOf = (geo, mat) => { const k = geo.uuid + (mat ? (Array.isArray(mat) ? mat.map((m) => m.uuid).join() : mat.uuid) : ''); if (!geoKey.has(k)) geoKey.set(k, { geo, mat }); return geoKey.get(k); };
+  const instance = (geo, x, y, z, yaw, mat = null, local = null) => {
     if (!ch.inside(x, z)) return;
-    if (!cur.inst.has(geo)) cur.inst.set(geo, []);
-    cur.inst.get(geo).push(_m4.compose(_p4.set(x, y, z), _q4.setFromAxisAngle(_y4, yaw), _s4).clone());
+    const key = keyOf(geo, mat); if (!cur.inst.has(key)) cur.inst.set(key, []);
+    const m = _m4.compose(_p4.set(x, y, z), _q4.setFromAxisAngle(_y4, yaw), _s4).clone();
+    cur.inst.get(key).push(local ? m.multiply(local) : m);
   };
+  // an imported vehicle model = a few meshes: instance each part
+  const partsCache = new Map();
+  const instanceModel = (a, x, y, z, yaw) => {
+    if (!partsCache.has(a)) { const L = []; a.scene.updateMatrixWorld(true); a.scene.traverse((o) => { if (o.isMesh) L.push({ geo: o.geometry, mat: o.material, m: o.matrixWorld.clone() }); }); partsCache.set(a, L); }
+    for (const p of partsCache.get(a)) instance(p.geo, x, y, z, yaw, p.mat, p.m);
+  };
+  const PARKED = opts.parked || {}; // type -> [{ scene, len, wid, w }]
+  const parkedModel = (type) => { const L = (PARKED[type] || []).filter((a) => a.w > 0); return L.length ? pick(L) : null; };
 
   // ---------- signs: generic + real names from OSM ----------
   const signs = T.GENERIC_SIGNS.slice();
@@ -593,7 +604,6 @@ export function createCity(scene, renderer, map, opts = {}) {
       arr.push(px, py, pz, x, y, z); px = x; py = y; pz = z;
     }
   };
-  const parkedModels = { rickshaw: [], cng: [], car: [] };
   function* polesPass(roads) {
     let parked = 0;
   for (const r of roads) {
@@ -646,13 +656,12 @@ export function createCity(scene, renderer, map, opts = {}) {
         const s0 = c + 9; if (s0 > total - 12) continue;
         let i = 1; while (i < cum.length - 1 && cum[i] < s0) i++;
         const n = N[i - 1], dirx = pts[i].x - pts[i - 1].x, dirz = pts[i].z - pts[i - 1].z, dl = Math.hypot(dirx, dirz) || 1;
-        const pool = parkedModels.rickshaw; if (pool.length < 6) pool.push(VEHICLES.rickshaw());
-        const cnt = randi(3, 6);
+        const cnt = parkedModel('rickshaw') ? randi(3, 6) : 0;
         for (let k = 0; k < cnt; k++) {
           const t = (s0 + k * 1.3 - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), p = lerpPt(pts[i - 1], pts[i], Math.min(1, t));
-          const m = pick(pool), o = r.w / 2 - m.wid / 2 - 0.3, x = p.x + n[0] * o, z = p.z + n[1] * o;
+          const m = parkedModel('rickshaw'), o = r.w / 2 - m.wid / 2 - 0.3, x = p.x + n[0] * o, z = p.z + n[1] * o;
           const yaw = Math.atan2(dirx / dl, dirz / dl) + 0.5;
-          instance(m.geo, x, 0.1, z, yaw);
+          instanceModel(m, x, 0.1, z, yaw);
           if (ch.inside(x, z)) cur.circles.push({ x, z, r: m.wid / 2 + 0.2, top: 2, parked: true, len: m.len, yaw });
         }
         yield;
@@ -661,10 +670,10 @@ export function createCity(scene, renderer, map, opts = {}) {
         let i = 1; while (i < cum.length - 1 && cum[i] < s) i++;
         const t = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), p = lerpPt(pts[i - 1], pts[i], t), n = N[i - 1];
         const type = rng() < 0.55 ? 'rickshaw' : rng() < 0.6 ? 'cng' : 'car';
-        const pool = parkedModels[type]; if (pool.length < 6) pool.push(VEHICLES[type]());
-        const m = pick(pool), o = -side * (r.w / 2 - m.wid / 2 - 0.15);
+        const m = parkedModel(type); if (!m) continue;
+        const o = -side * (r.w / 2 - m.wid / 2 - 0.15);
         const x = p.x + n[0] * o, z = p.z + n[1] * o, yaw = Math.atan2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z) + (rng() < 0.5 ? Math.PI : 0);
-        instance(m.geo, x, 0, z, yaw);
+        instanceModel(m, x, 0, z, yaw);
         if (ch.inside(x, z)) cur.circles.push({ x, z, r: m.wid / 2 + 0.2, top: 2, parked: true, len: m.len, yaw });
         if (++parked % 3 === 0) yield;
       }
@@ -707,17 +716,12 @@ export function createCity(scene, renderer, map, opts = {}) {
       for (const sx of [-1, 1]) b.box(0.05, 2.2, 0.05, '#444', sx * 1.1, 1.15, 1.2);
       b.box(1.8, 0.07, 0.38, '#5a3e24', 0, 0.45, 1.3);
       for (const sx of [-0.8, 0.8]) b.box(0.06, 0.42, 0.3, '#3e2a18', sx, 0.21, 1.3);
-      b.append(personGeo('stand'), 0.2, 0, -0.55, 0);
-      for (let j = 0; j < randi(1, 4); j++) b.append(personGeo('sit'), -0.6 + j * 0.6, 0, 1.35, Math.PI);
-      if (rng() < 0.6) b.append(personGeo('stand'), rand(-1.4, 1.4), 0, 2.1, Math.PI + rand(-0.5, 0.5));
     } else if (type === 'fuchka') {
       b.box(1.3, 0.7, 0.8, '#c0392b', 0, 0.75, 0); b.box(1.2, 0.5, 0.6, '#bcd8e0', 0, 1.35, 0);
       for (let j = 0; j < 6; j++) b.geom(UNIT_SPHERE, '#e6c27a', -0.4 + j * 0.16, 1.2, 0, 0, 0, 0, 0.07, 0.06, 0.07);
       b.geom(unitCyl(10), '#d0d0d0', 0.45, 1.18, -0.1, 0, 0, 0, 0.12, 0.18, 0.12);
       for (const sx of [-1, 1]) b.geom(unitCyl(12), '#222', sx * 0.7, 0.35, 0, 0, 0, Math.PI / 2, 0.35, 0.06, 0.35);
       b.box(0.04, 0.04, 1.2, '#444', 0, 0.55, -0.9);
-      b.append(personGeo('stand'), 0, 0, -0.75, 0);
-      for (let j = 0; j < randi(1, 4); j++) b.append(personGeo('stand'), rand(-0.8, 0.8), 0, rand(0.8, 1.3), Math.PI + rand(-0.6, 0.6));
     } else {
       b.box(1.3, 0.08, 1.8, '#5a3e24', 0, 0.72, 0);
       for (const sx of [-1, 1]) b.geom(unitCyl(12), '#222', sx * 0.68, 0.35, -0.4, 0, 0, Math.PI / 2, 0.35, 0.05, 0.35);
@@ -726,8 +730,6 @@ export function createCity(scene, renderer, map, opts = {}) {
       for (let j = 0; j < 4; j++) { const [c, r] = pick(fruit); for (let q = 0; q < 10; q++) b.geom(UNIT_ICO, c, -0.4 + (j % 2) * 0.8 + rand(-0.25, 0.25), 0.82 + rand(0, 0.18), -0.5 + Math.floor(j / 2) * 0.9 + rand(-0.3, 0.3), 0, 0, 0, r, r, r); }
       b.geom(unitCyl(8), '#555', 0.6, 1.4, -0.7, 0, 0, 0, 0.03, 1.4, 0.03);
       b.geom(unitCyl(12, 0), pick(['#c0392b', '#2471a3', '#f1c40f', '#1e8449']), 0.6, 2.2, -0.7, 0, 0, 0, 1.1, 0.4, 1.1);
-      b.append(personGeo('stand'), 0.2, 0, -1.3, 0);
-      if (rng() < 0.7) b.append(personGeo('stand'), rand(-0.6, 0.6), 0, 1.4, Math.PI + rand(-0.5, 0.5));
     }
     const g = b.build(); P.push(g); return g;
   }
@@ -968,8 +970,8 @@ export function createCity(scene, renderer, map, opts = {}) {
       mesh.castShadow = !!cast[b.kind]; mesh.receiveShadow = true; cur.group.add(mesh);
       yield;
     }
-    for (const [geo, list] of cur.inst) {
-      const im = new THREE.InstancedMesh(geo, mats.veh, list.length);
+    for (const [{ geo, mat }, list] of cur.inst) {
+      const im = new THREE.InstancedMesh(geo, mat || mats.veh, list.length);
       list.forEach((m, k) => im.setMatrixAt(k, m)); im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); im.userData.shared = true;
       cur.group.add(im);
     }

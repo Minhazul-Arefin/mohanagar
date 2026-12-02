@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { GeoBuilder, UNIT_SPHERE, unitCyl, halfCyl } from './geo.js';
 import { rng, rand, pick, seed } from './util.js';
-import { outfit, personUpper } from './models.js';
 import { pointIn } from './city.js';
 
 const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 });
@@ -42,14 +41,12 @@ function launch() {
   b.box(2.2, 3, 2.2, stripe, 0, top + 1.5, dz - dl / 2 + 4);              // funnel
   b.box(4, 0.8, 0.05, '#ffffff', 0, top - 0.7, dz + dl / 2 + 0.9);        // name board
   // passengers on deck
-  for (let k = 0; k < 10; k++) { const pb = new GeoBuilder(); personUpper(pb, outfit(pick(['man', 'man_lungi', 'woman']))); b.append(pb.build(), rand(-wid / 2 + 1, wid / 2 - 1), 1.4 + Math.floor(rng() * decks) * 2.7 + 2.65, dz + rand(-dl / 2, dl / 2), rand(0, 6)); }
   return { geo: b.build(), len, wid };
 }
 function nouka() {
   const b = new GeoBuilder(), len = rand(7, 10), wid = rand(1.7, 2.2);
   hull(b, len, wid, 0.9, pick(['#6b4a2b', '#5a3e24', '#7a5634']), -0.4, 0.35);
   b.geom(halfCyl(), pick(['#3a2a1a', '#2b3a4a', '#5a4630']), 0, 0.5, -0.5, 0, 0, Math.PI / 2, wid * 0.45, 2.6, wid * 0.42);
-  const pb = new GeoBuilder(); personUpper(pb, outfit('man_lungi')); b.append(pb.build(), 0, 0.3, -len / 2 + 0.8, 0);
   b.geom(unitCyl(6), '#8a6a45', 0.3, 0.6, -len / 2 + 0.4, 0.6, 0, 0, 0.04, 3, 0.04);
   return { geo: b.build(), len, wid };
 }

@@ -19,10 +19,18 @@ const SITE = {
   raju: { x: -1459, z: 6229 },        // Raju Memorial Sculpture, TSC
 };
 
+// the clothes shop (Jamdani Fashion House) building: the Stone Atelier model, set back behind the footpath
+const ATELIER = { w: 13.64, d: 11.69 };
+function atelierSpot(map) {
+  const f = map.frontOf(150, 6655); if (!f) return null;
+  const off = f.w / 2 + 2.7 + ATELIER.d / 2;
+  return { x: f.qx + f.nx * off, z: f.qz + f.nz * off, yaw: Math.atan2(-f.nx, -f.nz), f };
+}
 export function sector1Plan(map) {
+  const at = atelierSpot(map);
   const a = map.toXZ(23.7350, 90.4135), b = map.toXZ(23.7262, 90.4225); // Motijheel / Dilkusha business district
   return {
-    skip: [SITE.baitul, SITE.stadium, SITE.kamalapur, SITE.minar, SITE.curzon].map((s) => ({ x: s.x, z: s.z, r: 6 })),
+    skip: [...[SITE.baitul, SITE.stadium, SITE.kamalapur, SITE.minar, SITE.curzon].map((s) => ({ x: s.x, z: s.z, r: 6 })), ...(at ? [{ x: at.x, z: at.z, r: 10 }] : [])],
     tall: [{ x0: a.x, z0: a.z, x1: b.x, z1: b.z, min: 10, max: 24 }],
     busy: [(() => { const p = map.toXZ(23.765, 90.385), q = map.toXZ(23.725, 90.430); return { x0: p.x, z0: p.z, x1: q.x, z1: q.z }; })()],
     styled: [
@@ -366,7 +374,7 @@ function stalls(b, map, add, kind, pts) {
   return placed;
 }
 
-export async function createSector1(scene, map, city) {
+export async function createSector1(scene, map, city, props = {}) {
   const b = new GeoBuilder();
   city.signs = [];
   const add = (P, H) => city.addCollider(P, H), col = (x, z, r) => city.addColumn(x, z, r);
@@ -378,6 +386,12 @@ export async function createSector1(scene, map, city) {
   const florists = map.pois.filter((p) => p.a === 'florist' && Math.hypot(p.x + 1430, p.z - 5715) < 80);
   const nFlower = florists.length >= 2 ? stalls(b, map, add, 'flower', florists) : 0;
   const tt = map.toXZ(23.7516, 90.4247), nVeg = stalls(b, map, add, 'veg', [{ x: tt.x - 35, z: tt.z - 20 }, { x: tt.x + 35, z: tt.z + 20 }]);
+  const at = atelierSpot(map);
+  if (at && props.atelier) {
+    const o = props.atelier; o.position.set(at.x, 0, at.z); o.rotation.y = at.yaw; o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); scene.add(o);
+    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), hw = ATELIER.w / 2, hd = ATELIER.d / 2;
+    add([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([px, pz]) => [at.x + px * c + pz * sn, at.z - px * sn + pz * c]), 8.5);
+  }
   const mesh = new THREE.Mesh(b.build(), MAT); mesh.castShadow = true; mesh.receiveShadow = true;
   scene.add(mesh, water, ...city.signs);
   return {

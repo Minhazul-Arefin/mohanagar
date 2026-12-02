@@ -14,18 +14,24 @@ const OUTFITS = [
   ['male_57', 'Full denim', 600],
   ['male_51', 'Navy jacket', 800],
 ];
-const CARS = [
-  ['rickshaw', 'Rickshaw', 400],
-  ['bike', 'Motorbike', 1500],
-  ['cng', 'CNG auto-rickshaw', 2500],
-  ['car', 'Sports car', 9000],
-  ['bus', 'Bus', 6000],
+const CARS = [ // id = type:model (premium ones are only sold here, never seen in traffic)
+  ['car:liga', 'Liga supercar ★', 15000],
+  ['car:sport', 'Sports coupé ★', 12000],
+  ['bike:yz450f', 'Yamaha YZ450F dirt bike ★', 4000],
+  ['car:cubara', 'Cubara sedan', 6000],
+  ['cng:chennai', 'Yellow auto-rickshaw', 2200],
+  ['cng:cng', 'CNG auto-rickshaw', 2500],
+  ['rickshaw:rickshaw', 'Rickshaw', 400],
+  ['ambulance:ambulance', 'Ambulance', 9000],
+  ['bus:citybus', 'City bus', 10000],
 ];
 const GUNS = [
   ['bat', 'Cricket bat', 150],
   ['pistol', 'Pistol', 2000],
   ['shotgun', 'Shotgun', 4500],
   ['armour', 'Body armour', 1200],
+  ['ak12', 'AK-12 SK carbine', 7000],
+  ['ak47', 'AK-47 rifle', 9000],
 ];
 export const SHOPS = [
   { id: 'clothes', name: ['জামদানি ফ্যাশন হাউস', 'Jamdani Fashion House'], at: { x: 150, z: 6655 }, color: '#e91e63', bg: '#7b1240', items: OUTFITS, verb: 'Wear' },
@@ -46,7 +52,7 @@ function sign(lines, bg) {
 }
 
 export class Shops {
-  constructor(scene, map, { player, traffic, missions, bodies, ui }) {
+  constructor(scene, map, { player, traffic, missions, bodies, ui, display = {} }) {
     Object.assign(this, { scene, map, player, traffic, missions, bodies, ui });
     this.open = null; this.list = [];
     let save = {}; try { save = JSON.parse(localStorage.getItem('mohanagar-shop') || '{}'); } catch { /* fresh */ }
@@ -67,6 +73,11 @@ export class Shops {
       // where a bought vehicle appears: at the kerb, along the road
       const park = { x: qx + nx * (g.w / 2 - 1.6) + dx * 6, z: qz + nz * (g.w / 2 - 1.6) + dz * 6, yaw: Math.atan2(dx, dz) };
       this.list.push({ ...s, door, glow, park });
+      // shop-front displays: mannequins outside the clothes shop, a rifle rack at the gun shop, bikes / autos at the showroom
+      const put = (obj, along, out, y = 0, yaw = face) => { if (!obj) return; const o = obj.clone(true); o.position.set(qx + dx * along + nx * (g.w / 2 + out), y, qz + dz * along + nz * (g.w / 2 + out)); o.rotation.y = yaw; o.traverse((m) => (m.castShadow = true)); scene.add(o); };
+      if (s.id === 'clothes') { put(display.mannequinA, -2.4, 1.9, 0.17, face + Math.PI); put(display.mannequinB, 2.4, 1.9, 0.17, face + Math.PI); }
+      if (s.id === 'guns') { for (const [k, along] of [['ak47', -1.6], ['ak12', 1.6]]) { const gm = display[k]; if (gm) { const o = gm.clone(true); o.position.set(qx + dx * along + nx * (g.w / 2 + 2.45), 2.0, qz + dz * along + nz * (g.w / 2 + 2.45)); o.rotation.set(0, Math.atan2(dx, dz), 0.25); scene.add(o); } } }
+      if (s.id === 'cars') { put(display.bike, -4, 1.4, 0.17, Math.atan2(dx, dz) + 0.5); put(display.auto, 4, 1.3, 0.17, Math.atan2(dx, dz) - 0.4); }
     }
     if (this.outfit !== 'tony' && bodies[this.outfit]) player.setBody(cloneSkinned(bodies[this.outfit]));
   }
@@ -99,11 +110,12 @@ export class Shops {
       const src = id === 'tony' ? this.bodies.tony : this.bodies[id];
       if (src && this.player.setBody(cloneSkinned(src))) { this.outfit = id; this.ui.toast(`👕 You're wearing: ${label}`, 2.5); }
     } else if (s.id === 'cars') {
-      this.traffic.spawnParked(id, s.park.x, s.park.z, s.park.yaw);
+      const [type, model] = id.split(':');
+      this.traffic.spawnParked(type, s.park.x, s.park.z, s.park.yaw, model);
       this.ui.toast(`🔑 Your ${label} is parked outside. Press F next to it to drive.`, 4);
     } else {
       if (this.combat) this.combat.give(id);
-      this.ui.toast(id === 'armour' ? '🦺 Body armour on (100).' : have && id !== 'bat' ? `🔫 More ${label} ammo.` : `🛒 ${label} — press ${['bat', 'pistol', 'shotgun'].indexOf(id) + 2} to hold it, right mouse to aim, left mouse to ${id === 'bat' ? 'swing' : 'fire'}.`, 3.5);
+      this.ui.toast(id === 'armour' ? '🦺 Body armour on (100).' : have && id !== 'bat' ? `🔫 More ${label} ammo.` : `🛒 ${label} — press ${['fists', 'bat', 'pistol', 'shotgun', 'ak12', 'ak47'].indexOf(id) + 1} to hold it, right mouse to aim, left mouse to ${id === 'bat' ? 'swing' : 'fire'}${id.startsWith('ak') ? ' (hold for automatic)' : ''}.`, 3.5);
     }
     this.save(); this.menu();
   }

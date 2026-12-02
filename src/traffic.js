@@ -48,9 +48,13 @@ const ALLOW = {
   cng: (e) => e.r.t !== 'pedestrian',
   rickshaw: (e) => !e.r.elev && e.r.t !== 'primary_link',
   bike: () => true,
+  truck: (e) => isBig(e),
+  ambulance: (e) => e.r.t !== 'pedestrian' && e.w >= 5,
+  police: (e) => e.r.t !== 'pedestrian',
 };
-const MIX_BIG = [['car', 0.36], ['bus', 0.17], ['cng', 0.22], ['bike', 0.13], ['rickshaw', 0.12]];
-const MIX_SMALL = [['rickshaw', 0.55], ['cng', 0.18], ['bike', 0.15], ['car', 0.12]];
+// everyday traffic only (premium cars and bikes are sold in the showroom); every vehicle is an imported model
+const MIX_BIG = [['car', 0.34], ['bus', 0.18], ['cng', 0.26], ['rickshaw', 0.14], ['truck', 0.06], ['ambulance', 0.012], ['police', 0.012]];
+const MIX_SMALL = [['rickshaw', 0.62], ['cng', 0.24], ['car', 0.14]];
 function weighted(mix) { let r = rng(); for (const [k, w] of mix) if ((r -= w) <= 0) return k; return mix[0][0]; }
 
 export class Traffic {
@@ -59,21 +63,27 @@ export class Traffic {
     this.count = opts.count ?? 150; this.R = opts.radius ?? 260;
     this.vehicles = []; this.pools = {}; this.o = {}; this.nextId = 0; this.assets = opts.assets || {};
   }
-  model(type) {
-    const a = this.assets[type];
-    if (a && (type !== 'car' || rng() < 0.2)) {
-      const sp = { cng: [6.5, 9], rickshaw: [2.8, 3.8], car: [8, 12] }[type] || [6, 9];
-      return { asset: this.variant(type), len: a.userData.len, wid: a.userData.wid, speed: rand(...sp), horn: type === 'rickshaw' ? 'bell' : type, type, crew: type !== 'car' };
+  // imported models of a type: [{ scene, len, wid, w, name }]
+  pickAsset(type, name) {
+    const L = this.assets[type]; if (!L || !L.length) return null;
+    if (name) return L.find((a) => a.name === name) || null;
+    const T = L.filter((a) => a.w > 0); if (!T.length) return null; // w = 0: showroom only
+    let r = rng() * T.reduce((s, a) => s + a.w, 0); for (const a of T) if ((r -= a.w) <= 0) return a; return T[0];
+  }
+  model(type, name) {
+    const a = this.pickAsset(type, name);
+    if (a) {
+      const sp = { cng: [6.5, 9], rickshaw: [2.8, 3.8], car: [8, 12], truck: [6, 8.5], ambulance: [9, 12], police: [9, 12] }[type] || [6, 9];
+      return { asset: this.variant(type, a), len: a.len, wid: a.wid, speed: rand(...sp), horn: type === 'rickshaw' ? 'bell' : type === 'truck' || type === 'ambulance' ? 'bus' : type === 'police' ? 'car' : type, type, crew: false };
     }
+    return null; // no model for this type: don't spawn one
     const p = (this.pools[type] ||= []);
     if (p.length < 12) { const m = VEHICLES[type](); p.push(m); return m; }
     return pick(p);
   }
   // a vehicle the player owns (bought at the showroom): parked at x,z, never despawned
-  spawnParked(type, x, z, yaw, forceAsset = true) {
-    let m;
-    if (forceAsset && this.assets[type]) { const a = this.assets[type]; m = { asset: this.variant(type), len: a.userData.len, wid: a.userData.wid, speed: 10, horn: type === 'rickshaw' ? 'bell' : type, type, crew: false }; }
-    else m = this.model(type);
+  spawnParked(type, x, z, yaw, name) {
+    const m = this.model(type, name); if (!m) return null; m.crew = false;
     let mesh;
     if (m.asset) { mesh = new THREE.Group(); mesh.add(m.asset.clone(true)); mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; }); }
     else { mesh = new THREE.Mesh(m.geo, VMAT); mesh.castShadow = true; }
@@ -99,7 +109,7 @@ export class Traffic {
       const type = weighted(isBig(e) ? MIX_BIG : MIX_SMALL);
       if (!ALLOW[type](e) || (type === 'bus' && e.w < 6)) continue;
       if (this.vehicles.some((v) => Math.abs(v.pos.x - o.x) < 12 && Math.abs(v.pos.z - o.z) < 12 && Math.abs(v.pos.y - o.y) < 3)) continue;
-      const m = this.model(type);
+      const m = this.model(type); if (!m) continue;
       let mesh;
       if (m.asset) { // imported Blender model + procedural crew
         mesh = new THREE.Group();
@@ -119,10 +129,10 @@ export class Traffic {
     }
   }
   // a few colour variants of an imported model (cars get their own paint)
-  variant(type) {
-    const list = ((this.variants ||= {})[type] ||= []);
-    if (list.length >= 5) return pick(list);
-    const o = this.assets[type].clone(true);
+  variant(type, a) {
+    const list = ((this.variants ||= {})[a.name] ||= []);
+    if (list.length >= (type === 'car' ? 5 : 1)) return pick(list);
+    const o = a.scene.clone(true);
     if (type === 'car') {
       const paint = pick(['#e8e8e8', '#c9ccd1', '#1d1f24', '#8a1c1c', '#24416b', '#d9a441', '#5a6b4a']);
       o.traverse((m) => { if (m.isMesh) m.material = [].concat(m.material).map((x) => (/carpaint/i.test(x.name) ? Object.assign(x.clone(), { color: new THREE.Color(paint) }) : x)); if (m.isMesh && m.material.length === 1) m.material = m.material[0]; });
@@ -183,6 +193,14 @@ export class Traffic {
 
     const closed = gates.filter((g) => g.closed);
     for (const v of V) {
+      if (v.slide) { // shoved by a crash: slide and spin to a stop, then stay as a wreck
+        const sl = v.slide, f = Math.min(1, dt * 2.2);
+        v.pos.x += sl.vx * dt; v.pos.z += sl.vz * dt; v.yaw += sl.spin * dt;
+        sl.vx -= sl.vx * f; sl.vz -= sl.vz * f; sl.spin -= sl.spin * f;
+        v.fx = Math.sin(v.yaw); v.fz = Math.cos(v.yaw);
+        v.mesh.position.set(v.pos.x, v.mesh.position.y, v.pos.z); v.mesh.rotation.y = v.yaw;
+        if (Math.hypot(sl.vx, sl.vz) < 0.05 && Math.abs(sl.spin) < 0.02) v.slide = null;
+      }
       if (v.player || v.parked) continue; // driven by the player / left parked
       v.dt = dt;
       const fx = v.fx, fz = v.fz, lx = fz, lz = -fx;

@@ -10,8 +10,10 @@ export const WEAPONS = {
   bat: { name: 'Cricket bat', melee: 2.0, dmg: 34, cd: 0.65, icon: '🏏' },
   pistol: { name: 'Pistol', range: 70, dmg: 34, cd: 0.28, spread: 0.012, pellets: 1, ammo: 60, icon: '🔫', snd: 'pistol' },
   shotgun: { name: 'Shotgun', range: 28, dmg: 14, cd: 0.95, spread: 0.07, pellets: 7, ammo: 24, two: true, icon: '💥', snd: 'shotgun' },
+  ak12: { name: 'AK-12 SK', range: 60, dmg: 22, cd: 0.1, spread: 0.022, pellets: 1, ammo: 90, two: true, auto: true, icon: '🔫', snd: 'pistol' },
+  ak47: { name: 'AK-47', range: 70, dmg: 30, cd: 0.13, spread: 0.028, pellets: 1, ammo: 90, two: true, auto: true, icon: '🔫', snd: 'shotgun' },
 };
-const ORDER = ['fists', 'bat', 'pistol', 'shotgun'];
+export const ORDER = ['fists', 'bat', 'pistol', 'shotgun', 'ak12', 'ak47'];
 const GANG = ['male_47', 'male_50', 'male_53', 'male_54', 'male_55', 'male_49'];
 const _v = new THREE.Vector3(), _d = new THREE.Vector3();
 
@@ -24,7 +26,7 @@ function hitPerson(o, d, x, y0, z, r = 0.38, h = 1.75) {
 }
 
 export class Combat {
-  constructor(scene, { player, people, city, map, sound, camera, bodies, ui }) {
+  constructor(scene, { player, people, city, map, sound, camera, bodies, ui, guns = {} }) {
     Object.assign(this, { scene, player, people, city, map, sound, camera, bodies, ui });
     this.hp = 100; this.armour = 0; this.weapon = 'fists'; this.cd = 0; this.aiming = false; this.firing = 0; this.strike = 0;
     this.enemies = []; this.fx = []; this.downed = false;
@@ -37,7 +39,8 @@ export class Combat {
       pistol: new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.22).translate(0, 0.02, 0.08), M),
       shotgun: new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.95).translate(0, 0.02, 0.32), M),
     };
-    for (const m of Object.values(this.models)) { m.visible = false; m.castShadow = true; scene.add(m); }
+    for (const [k, g] of Object.entries(guns)) if (g) this.models[k] = g; // real rifle models (assets/models/*.glb)
+    for (const m of Object.values(this.models)) { m.visible = false; m.traverse((o) => (o.castShadow = true)); scene.add(m); }
     this.flashMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     this.flashGeo = new THREE.SphereGeometry(0.12, 8, 6);
     this.tracerMat = new THREE.LineBasicMaterial({ color: '#fff2b0', transparent: true });
@@ -54,7 +57,7 @@ export class Combat {
   }
   select(id) { if (this.have.has(id)) { this.weapon = id; this.ui.hud(this); } }
   cycle(dir) { const own = ORDER.filter((w) => this.have.has(w)); this.select(own[(own.indexOf(this.weapon) + dir + own.length) % own.length]); }
-  key(code) { const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(code); if (i >= 0) { this.select(ORDER[i]); return true; } return false; }
+  key(code) { const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].indexOf(code); if (i >= 0) { this.select(ORDER[i]); return true; } return false; }
 
   // ---------- attacking ----------
   aimRay() {
@@ -162,6 +165,7 @@ export class Combat {
   update(dt, t) {
     const P = this.player, p = P.pos;
     this.cd -= dt; this.firing -= dt; this.strike = Math.max(0, this.strike - dt * 4);
+    if (this.trigger && WEAPONS[this.weapon].auto) this.fire(); // hold the mouse: automatic fire
     P.aiming = this.aiming && P.mode === 'walk' && !this.downed;
     P.aimLock = P.mode === 'walk' && (P.aiming || this.firing > 0);
     // the weapon follows the right hand

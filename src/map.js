@@ -215,6 +215,15 @@ export class CityMap {
       if (tried && gaps.length >= tried * 0.5) { gaps.sort((p, q) => p - q); r.med = Math.max(0, gaps[gaps.length >> 1] / 2); }
     }
   }
+  // the spot beside the nearest road to (x, z): q = point on the road centre line, d = along the road,
+  // n = outward (toward x, z), w = road width. Used to put shops / props facing the street.
+  frontOf(x, z) {
+    const nr = this.nearestRoad(x, z); if (!nr) return null;
+    const g = nr.seg, L = Math.hypot(g.bx - g.ax, g.bz - g.az) || 1, dx = (g.bx - g.ax) / L, dz = (g.bz - g.az) / L;
+    const t = Math.max(0, Math.min(1, ((x - g.ax) * dx + (z - g.az) * dz) / L)), qx = g.ax + dx * L * t, qz = g.az + dz * L * t;
+    let nx = -dz, nz = dx; if ((x - qx) * nx + (z - qz) * nz < 0) { nx = -nx; nz = -nz; }
+    return { qx, qz, dx, dz, nx, nz, w: g.w };
+  }
   nearestRoad(x, z, groundOnly = true) {
     let best = null, bd = 1e9;
     for (const s of this.segsNear(x, z)) {

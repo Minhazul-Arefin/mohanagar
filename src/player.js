@@ -5,14 +5,18 @@ import { makePerson } from './people.js';
 import { Rig } from './rig.js';
 
 // per vehicle type: top speed (m/s), acceleration, steering, camera distance, camera height
-const DRIVE = {
-  car: { max: 26, acc: 7, turn: 1.7, cam: 7.5, h: 1.5 },
-  bus: { max: 17, acc: 2.8, turn: 0.9, cam: 13, h: 3.3 },
-  cng: { max: 15, acc: 3.6, turn: 1.9, cam: 6.5, h: 1.8 },
-  rickshaw: { max: 7.5, acc: 1.6, turn: 1.6, cam: 6, h: 2.0 },
-  bike: { max: 24, acc: 6.5, turn: 2.3, cam: 5, h: 1.5 },
+// per vehicle type: top speed (m/s), acceleration, braking, steering, tyre grip, mass (kg), body roll, camera
+export const DRIVE = {
+  car: { max: 26, acc: 7, brake: 15, turn: 1.7, grip: 7, mass: 1300, roll: 0.07, cam: 7.5, h: 1.5 },
+  bus: { max: 17, acc: 2.8, brake: 9, turn: 0.9, grip: 5, mass: 9000, roll: 0.06, cam: 13, h: 3.3 },
+  truck: { max: 18, acc: 2.6, brake: 9, turn: 0.95, grip: 5, mass: 8000, roll: 0.06, cam: 12, h: 3.0 },
+  ambulance: { max: 24, acc: 5, brake: 13, turn: 1.3, grip: 6, mass: 3000, roll: 0.08, cam: 9, h: 2.4 },
+  police: { max: 30, acc: 8, brake: 16, turn: 1.8, grip: 7.5, mass: 1500, roll: 0.06, cam: 7.5, h: 1.5 },
+  cng: { max: 15, acc: 3.6, brake: 10, turn: 1.9, grip: 6, mass: 450, roll: 0.1, cam: 6.5, h: 1.8 },
+  rickshaw: { max: 7.5, acc: 1.6, brake: 6, turn: 1.6, grip: 5, mass: 180, roll: 0.08, cam: 6, h: 2.0 },
+  bike: { max: 24, acc: 6.5, brake: 14, turn: 2.3, grip: 8, mass: 200, roll: 0.5, cam: 5, h: 1.5 },
 };
-const NAME = { car: 'car', bus: 'bus', cng: 'CNG', rickshaw: 'rickshaw', bike: 'motorbike' };
+const NAME = { car: 'car', bus: 'bus', truck: 'truck', ambulance: 'ambulance', police: 'police car', cng: 'CNG', rickshaw: 'rickshaw', bike: 'motorbike' };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Player {
@@ -70,7 +74,8 @@ export class Player {
   }
 
   enter(v) {
-    v.player = true; v.parked = false; v.passenger = false;
+    v.player = true; v.parked = false; v.passenger = false; v.slide = null;
+    v.vx = v.fx * v.speed; v.vz = v.fz * v.speed; v.yawRate = 0;
     if (v.mesh.isGroup && v.mesh.children[1] && !v.crewOff) { v.mesh.children[1].visible = false; v.crewOff = true; } // driver steps out
     this.veh = v; this.mode = 'drive'; this.av.group.visible = false;
     this.yaw = v.yaw + Math.PI; this.pitch = -0.18; this.mouseIdle = 9;
@@ -81,7 +86,7 @@ export class Player {
   }
   leave(park) {
     const v = this.veh;
-    if (park) { v.player = false; v.parked = true; v.speed = 0; } else v.passenger = false;
+    if (park) { v.player = false; v.parked = true; v.speed = 0; const sp = Math.hypot(v.vx || 0, v.vz || 0); if (sp > 1) v.slide = { vx: v.vx, vz: v.vz, spin: 0 }; v.vx = v.vz = 0; } else v.passenger = false;
     // step out on the left (kerb) side
     const lx = v.fz, lz = -v.fx;
     this.pos.set(v.pos.x + lx * (v.halfW + 0.7), v.pos.y, v.pos.z + lz * (v.halfW + 0.7));
@@ -147,63 +152,104 @@ export class Player {
 
   drive(dt, started) {
     const v = this.veh, P = DRIVE[v.type] || DRIVE.car, k = started ? this.keys : {};
-    const thr = k.KeyW || k.ArrowUp, brk = k.KeyS || k.ArrowDown;
+    const thr = k.KeyW || k.ArrowUp, brk = k.KeyS || k.ArrowDown, hb = !!k.Space;
     const st = (k.KeyA || k.ArrowLeft ? 1 : 0) - (k.KeyD || k.ArrowRight ? 1 : 0);
-    if (thr) v.speed += (v.speed < 0 ? 12 : P.acc * (1 - Math.max(0, v.speed) / P.max * 0.6)) * dt;
-    else if (brk) v.speed -= (v.speed > 0.3 ? 14 : P.acc * 0.6) * dt;
-    else v.speed -= v.speed * Math.min(1, 0.35 * dt) + Math.sign(v.speed) * Math.min(Math.abs(v.speed), 0.4 * dt);
-    if (k.Space) v.speed *= Math.max(0, 1 - 3 * dt);
-    v.speed = Math.max(-P.max * 0.3, Math.min(P.max, v.speed));
-    const grip = Math.min(1, Math.abs(v.speed) / 4) * (1 - Math.min(0.55, Math.abs(v.speed) / P.max * 0.55));
-    v.yaw += st * P.turn * grip * Math.sign(v.speed || 1) * dt;
-    v.fx = Math.sin(v.yaw); v.fz = Math.cos(v.yaw);
+    if (v.vx === undefined) { v.vx = v.fx * v.speed; v.vz = v.fz * v.speed; v.yawRate = 0; }
+    // velocity in the car's frame: forward / sideways (r = the car's left)
+    let fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+    let vf = v.vx * fx + v.vz * fz, vl = v.vx * fz - v.vz * fx;
+    const vf0 = vf;
+    // engine, brakes, drag, rolling resistance
+    if (thr) vf += (vf < -0.5 ? 14 : P.acc * Math.max(0, 1 - Math.max(0, vf) / P.max)) * dt;
+    else if (brk) vf -= (vf > 0.5 ? P.brake : P.acc * 0.6) * dt;
+    vf -= vf * (0.04 + Math.abs(vf) * 0.006) * dt + Math.sign(vf) * Math.min(Math.abs(vf), (thr || brk ? 0.15 : 0.7) * dt);
+    if (hb) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5 * dt);
+    vf = Math.max(-P.max * 0.35, Math.min(P.max, vf));
+    // steering: yaw rate builds up, weaker at high speed; the handbrake lets the tail swing out
+    const sp = Math.abs(vf), steerK = Math.min(1, sp / 4) * (1 - Math.min(0.5, (sp / P.max) * 0.5));
+    const want = st * P.turn * steerK * Math.sign(vf || 1) * (hb ? 1.6 : 1);
+    v.yawRate += (want - v.yawRate) * Math.min(1, dt * (hb ? 3.5 : 7));
+    v.yaw += v.yawRate * dt;
+    // the momentum mostly follows the nose; fast corners and handbrake turns slide outward
+    vl -= v.yawRate * vf * (hb ? 0.55 : 0.08 * Math.max(0, sp / P.max - 0.35)) * dt;
+    vl -= vl * Math.min(1, (hb ? 1.4 : P.grip) * dt);           // tyre grip kills the slide
+    fx = Math.sin(v.yaw); fz = Math.cos(v.yaw);
+    v.vx = fx * vf + fz * vl; v.vz = fz * vf - fx * vl;
+    v.fx = fx; v.fz = fz; v.speed = vf;
     const ox = v.pos.x, oz = v.pos.z;
-    v.pos.x += v.fx * v.speed * dt; v.pos.z += v.fz * v.speed * dt;
-    // crash into buildings / pillars: three circles along the body
-    let hit = false;
+    v.pos.x += v.vx * dt; v.pos.z += v.vz * dt;
+    // walls / pillars: push out, bounce off, lose speed, spin on glancing hits
+    let impact = 0, nX = 0, nZ = 0;
     const reach = Math.max(0, v.halfLen - v.halfW);
     for (const s of [-1, 0, 1]) {
-      const q = { x: v.pos.x + v.fx * s * reach, z: v.pos.z + v.fz * s * reach, y: v.pos.y + 0.5 }, bx = q.x, bz = q.z;
+      const q = { x: v.pos.x + fx * s * reach, z: v.pos.z + fz * s * reach, y: v.pos.y + 0.5 }, bx = q.x, bz = q.z;
       this.city.collide(q, v.halfW);
-      if (q.x !== bx || q.z !== bz) { v.pos.x += q.x - bx; v.pos.z += q.z - bz; hit = true; }
+      if (q.x !== bx || q.z !== bz) { v.pos.x += q.x - bx; v.pos.z += q.z - bz; nX += q.x - bx; nZ += q.z - bz; v.yawRate += s * Math.sign((q.x - bx) * fz - (q.z - bz) * fx) * 0.15; }
     }
-    // bump other vehicles
+    if (nX || nZ) {
+      const L = Math.hypot(nX, nZ); nX /= L; nZ /= L;
+      const into = v.vx * nX + v.vz * nZ;
+      if (into < 0) { v.vx -= 1.3 * into * nX; v.vz -= 1.3 * into * nZ; v.vx *= 0.85; v.vz *= 0.85; impact = Math.max(impact, -into); }
+    }
+    // other vehicles: momentum exchange by mass; hit cars get shoved and slide (and stay put)
     for (const o of this.traffic.vehicles) {
       if (o === v || Math.abs(o.pos.x - v.pos.x) > 12 || Math.abs(o.pos.z - v.pos.z) > 12 || Math.abs(o.pos.y - v.pos.y) > 2) continue;
       for (const s of [-1, 0, 1]) {
-        const cx = v.pos.x + v.fx * s * reach, cz = v.pos.z + v.fz * s * reach;
+        const cx = v.pos.x + fx * s * reach, cz = v.pos.z + fz * s * reach;
         const dx = cx - o.pos.x, dz = cz - o.pos.z, a = dx * o.fx + dz * o.fz, b = dx * o.fz - dz * o.fx;
         const ea = o.halfLen + v.halfW, eb = o.halfW + v.halfW;
-        if (Math.abs(a) < ea && Math.abs(b) < eb) {
-          const pa = ea - Math.abs(a), pb = eb - Math.abs(b);
-          if (pa < pb) { const sg = Math.sign(a) || 1; v.pos.x += o.fx * sg * pa; v.pos.z += o.fz * sg * pa; }
-          else { const sg = Math.sign(b) || 1; v.pos.x += o.fz * sg * pb; v.pos.z -= o.fx * sg * pb; }
-          hit = true;
+        if (Math.abs(a) >= ea || Math.abs(b) >= eb) continue;
+        const pa = ea - Math.abs(a), pb = eb - Math.abs(b);
+        let mx, mz, pen;
+        if (pa < pb) { const sg = Math.sign(a) || 1; mx = o.fx * sg; mz = o.fz * sg; pen = pa; } else { const sg = Math.sign(b) || 1; mx = o.fz * sg; mz = -o.fx * sg; pen = pb; }
+        const m1 = P.mass, m2 = (DRIVE[o.type] || DRIVE.car).mass;
+        v.pos.x += mx * pen * (m2 / (m1 + m2)); v.pos.z += mz * pen * (m2 / (m1 + m2));
+        o.pos.x -= mx * pen * (m1 / (m1 + m2)); o.pos.z -= mz * pen * (m1 / (m1 + m2));
+        const ovx = o.slide ? o.slide.vx : o.parked ? 0 : o.fx * o.speed, ovz = o.slide ? o.slide.vz : o.parked ? 0 : o.fz * o.speed;
+        const rel = (v.vx - ovx) * mx + (v.vz - ovz) * mz;
+        if (rel < 0) {
+          const J = (-(1 + 0.25) * rel) / (1 / m1 + 1 / m2);
+          v.vx += (J / m1) * mx; v.vz += (J / m1) * mz;
+          if (!o.owned || o.parked) {
+            o.slide = { vx: ovx - (J / m2) * mx, vz: ovz - (J / m2) * mz, spin: (Math.random() - 0.5) * Math.min(3, -rel * 0.3) };
+            o.parked = true; o.speed = 0; // it's a wreck now: stays where it ends up (you can take it with F)
+          }
+          impact = Math.max(impact, -rel);
         }
+        break;
       }
     }
-    // people jump out of the way
+    // people: knocked over at speed, otherwise they step aside
     for (const n of this.people.list) {
       const dx = n.x - v.pos.x, dz = n.z - v.pos.z;
-      if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue;
-      const a = dx * v.fx + dz * v.fz, b = dx * v.fz - dz * v.fx;
-      if (Math.abs(a) < v.halfLen + 1.2 && Math.abs(b) < v.halfW + 0.6 && Math.abs(v.speed) > 0.5) {
-        const s = Math.sign(b) || 1, push = v.halfW + 0.9 - Math.abs(b);
-        n.x += v.fz * s * push; n.z -= v.fx * s * push; n.wait = 1.2;
+      if (Math.abs(dx) > 8 || Math.abs(dz) > 8 || n.down > 0) continue;
+      const a = dx * fx + dz * fz, b = dx * fz - dz * fx;
+      if (Math.abs(a) < v.halfLen + 0.5 && Math.abs(b) < v.halfW + 0.4) {
+        const s = Math.sign(b) || 1;
+        if (Math.abs(vf) > 3.5 && this.people.knock) { this.people.knock(n, v.pos.x, v.pos.z); n.x += fz * s * 1.2 + fx * 0.8; n.z -= fx * s * 1.2 - fz * 0.8; v.vx *= 0.93; v.vz *= 0.93; this.sound.play('hit', n.x, n.z); }
+        else if (Math.abs(vf) > 0.5) { const push = v.halfW + 0.9 - Math.abs(b); n.x += fz * s * push; n.z -= fx * s * push; n.wait = 1.2; }
       }
     }
-    // flyover parapets / map edge
-    if (v.pos.y > 1.2 && !this.map.deckAt(v.pos.x, v.pos.z, v.pos.y)) { v.pos.x = ox; v.pos.z = oz; hit = true; }
-    if (v.pos.y < 1 && this.inWater && this.inWater(v.pos.x + v.fx * v.halfLen, v.pos.z + v.fz * v.halfLen)) { v.pos.x = ox; v.pos.z = oz; hit = true; }
-    if (this.softEdge(v.pos, dt)) v.speed *= 1 - Math.min(1, dt * 3);
-    if (hit) { if (Math.abs(v.speed) > 6) this.sound.play('bus', v.pos.x, v.pos.z); v.speed *= 0.35; }
+    // flyover parapets, rivers, map edge
+    if ((v.pos.y > 1.2 && !this.map.deckAt(v.pos.x, v.pos.z, v.pos.y)) || (v.pos.y < 1 && this.inWater && this.inWater(v.pos.x + fx * v.halfLen, v.pos.z + fz * v.halfLen))) {
+      v.pos.x = ox; v.pos.z = oz; impact = Math.max(impact, Math.hypot(v.vx, v.vz)); v.vx *= -0.2; v.vz *= -0.2;
+    }
+    if (this.softEdge(v.pos, dt)) { v.vx *= 1 - Math.min(1, dt * 3); v.vz *= 1 - Math.min(1, dt * 3); }
+    if (impact > 2.5) { this.sound.play('hit', v.pos.x, v.pos.z); this.shake = Math.min(0.6, (this.shake || 0) + impact * 0.04); if (impact > 9) this.sound.play('bus', v.pos.x, v.pos.z); }
     // follow the ground (and the flyover ramps)
     const g = this.city.groundAt(v.pos.x, v.pos.z, v.pos.y).y;
     v.pos.y += (g - v.pos.y) * Math.min(1, dt * 12);
-    const gf = this.city.groundAt(v.pos.x + v.fx * v.halfLen, v.pos.z + v.fz * v.halfLen, v.pos.y).y;
-    const gb = this.city.groundAt(v.pos.x - v.fx * v.halfLen, v.pos.z - v.fz * v.halfLen, v.pos.y).y;
+    const gf = this.city.groundAt(v.pos.x + fx * v.halfLen, v.pos.z + fz * v.halfLen, v.pos.y).y;
+    const gb = this.city.groundAt(v.pos.x - fx * v.halfLen, v.pos.z - fz * v.halfLen, v.pos.y).y;
+    // suspension feel: lean out of corners (bikes lean in), squat when accelerating, dive when braking
+    const latA = v.yawRate * vf, lonA = (vf - vf0) / Math.max(dt, 1e-3);
+    const rollT = v.type === 'bike' ? Math.max(-0.5, Math.min(0.5, -latA * 0.035)) : Math.max(-P.roll, Math.min(P.roll, latA * 0.012));
+    const pitchT = Math.max(-0.05, Math.min(0.05, -lonA * 0.006));
+    v.roll = (v.roll || 0) + (rollT - (v.roll || 0)) * Math.min(1, dt * 6);
+    v.pitchA = (v.pitchA || 0) + (pitchT - (v.pitchA || 0)) * Math.min(1, dt * 5);
     v.mesh.position.set(v.pos.x, v.pos.y + (v.pos.y < 0.3 ? 0.1 : 0.03), v.pos.z);
-    v.mesh.rotation.y = v.yaw; v.mesh.rotation.x = -Math.atan2(gf - gb, 2 * v.halfLen);
+    v.mesh.rotation.order = 'YXZ'; v.mesh.rotation.y = v.yaw;
+    v.mesh.rotation.x = -Math.atan2(gf - gb, 2 * v.halfLen) + v.pitchA; v.mesh.rotation.z = v.roll;
     this.pos.copy(v.pos);
   }
 
@@ -245,6 +291,7 @@ export class Player {
     }
     let cx = T.x - fx * d, cy = T.y - fy * d, cz = T.z - fz * d;
     cy = Math.max(cy, this.city.groundAt(cx, cz, T.y - 1.5).y + 0.35);
+    if (this.shake > 0) { const k = this.shake; cx += (Math.random() - 0.5) * k; cy += (Math.random() - 0.5) * k * 0.6; cz += (Math.random() - 0.5) * k; this.shake = Math.max(0, k - dt * 1.5); }
     cam.position.set(cx, cy, cz);
     cam.lookAt(T);
   }
@@ -253,7 +300,7 @@ export class Player {
     if (this.edgeT > 0) return '🌊 You have reached the edge of Mohanagar — the rivers ring the city. Turn back!';
     if (this.mode === 'drive') {
       const kmh = Math.round(Math.abs(this.veh.speed) * 3.6);
-      return `🚗 Driving ${NAME[this.veh.type] || 'vehicle'} · ${kmh} km/h · F get out · H horn · Space handbrake`;
+      return `🚗 Driving ${NAME[this.veh.type] || 'vehicle'} · ${kmh} km/h · F get out · H horn · Space handbrake / drift`;
     }
     if (this.mode === 'ride') return `🪑 Riding a ${NAME[this.veh.type] || 'vehicle'} · G get off`;
     const d = this.canDrive(), r = this.canRide();

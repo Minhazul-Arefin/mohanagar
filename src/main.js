@@ -95,7 +95,43 @@ scene.add(sun, sun.target);
 await status('Loading Dhaka map…');
 const map = await loadMap('data/world/');
 await status('Preparing the city…');
-const city = createCity(scene, renderer, map, sector1Plan(map));
+// vehicle models per traffic type, with how often each appears (see CREDITS.md for the authors)
+// weight 0 = showroom only (premium); fit = turn / length / paint fixes for models that need them
+const VEHICLE_MODELS = [
+  ['cng', 'cng', ['cng_hd', 'cng'], 1], ['cng', 'chennai', ['vehicles/chennai_auto'], 0.3, { rotY: -Math.PI / 2, len: 2.65, paint: '#f2c200' }],
+  ['rickshaw', 'rickshaw', ['rickshaw_hd'], 1],
+  ['car', 'cubara', ['vehicles/cubara'], 1], ['car', 'sport', ['car_sport'], 0, { mirror: true }], ['car', 'liga', ['vehicles/liga'], 0],
+  ['bus', 'citybus', ['vehicles/citybus'], 0.7], ['bus', 'schoolbus', ['vehicles/bus'], 0.3],
+  ['bike', 'yz450f', ['vehicles/yz450f'], 0, { paint: '#1f4fd1' }],
+  ['truck', 'garbage', ['vehicles/garbagetruck'], 0.3], ['truck', 'service', ['vehicles/rdservtruck'], 0.35], ['truck', 'postvan', ['vehicles/postvan'], 0.35],
+  ['ambulance', 'ambulance', ['vehicles/ambulance'], 1], ['police', 'police', ['vehicles/policesedan'], 1],
+];
+const vehicles = {};
+await Promise.all(VEHICLE_MODELS.map(async ([type, name, files, w, o = {}]) => {
+  let g = null;
+  for (const f of files) { try { g = await new GLTFLoader().loadAsync(`assets/models/${f}.glb`); break; } catch { /* try next */ } }
+  if (!g) { console.warn('model missing, using built-in', name); return; }
+  g.scene.traverse((m) => {
+    if (!m.isMesh) return;
+    for (const mt of [].concat(m.material)) {
+      if (mt.name === 'Grille') { mt.alphaTest = 0.5; mt.transparent = false; mt.side = THREE.DoubleSide; }
+      if (/glass|tint|vitre|window/i.test(mt.name)) { mt.color.set('#2c3b42'); mt.map = null; mt.transparent = true; mt.opacity = 0.45; mt.metalness = 0.2; mt.roughness = 0.05; mt.depthWrite = false; }
+    }
+  });
+  // the sports car is a left-hand-drive (US) model: mirror it so the steering wheel is on the right, as in Bangladesh
+  if (o.mirror) g.scene.scale.x = -1;
+  // models whose textures were lost: one body colour
+  if (o.paint) g.scene.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) if (!mt.transparent && !mt.map) mt.color.set(o.paint); });
+  let root = g.scene;
+  if (o.rotY || o.len) { // turn to face +Z and scale to the real length
+    root = new THREE.Group(); g.scene.rotation.y = o.rotY || 0; root.add(g.scene);
+    if (o.len) { const s0 = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()); root.scale.setScalar(o.len / s0.z); }
+    const bb = new THREE.Box3().setFromObject(root); g.scene.position.y -= bb.min.y / root.scale.x;
+  }
+  const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
+  (vehicles[type] ||= []).push({ scene: root, len: size.z, wid: size.x, w, name });
+}));
+const city = createCity(scene, renderer, map, { ...sector1Plan(map), parked: vehicles });
 const st = startSpot();
 const SX = +(Q.get('x') ?? st.x), SZ = +(Q.get('z') ?? st.z);
 await city.preload(SX, SZ, 480, (n, total) => status(`Building Dhaka… ${n} / ${total} blocks`));
@@ -105,25 +141,6 @@ const train = new Train(scene, map, sound);
 const assets = {};
 await status('Loading 3D models…');
 // first file found wins; missing models fall back to the built-in ones
-for (const [name, files] of [['cng', ['cng_hd', 'cng']], ['rickshaw', ['rickshaw_hd']], ['car', ['car_sport']]]) {
-  try {
-    let g = null;
-    for (const f of files) { try { g = await new GLTFLoader().loadAsync(`assets/models/${f}.glb`); break; } catch { /* try next */ } }
-    if (!g) throw new Error('not found');
-    g.scene.traverse((o) => {
-      if (!o.isMesh) return;
-      for (const m of [].concat(o.material)) {
-        if (m.name === 'Grille') { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; }
-        if (/glass|tint/i.test(m.name)) { m.color.set('#2c3b42'); m.map = null; m.transparent = true; m.opacity = 0.45; m.metalness = 0.2; m.roughness = 0.05; m.depthWrite = false; }
-      }
-    });
-    // the sports car is a left-hand-drive (US) model: mirror it so the steering wheel is on the right, as in Bangladesh
-    if (name === 'car') g.scene.scale.x = -1;
-    const size = new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3());
-    g.scene.userData = { len: size.z, wid: size.x };
-    assets[name] = g.scene;
-  } catch (e) { console.warn('model missing, using built-in', name, e); }
-}
 // player body (Mixamo-rigged character, animated in code)
 for (const f of ['tony', 'jack']) { try { assets.jack = (await new GLTFLoader().loadAsync(`assets/models/${f}.glb`)).scene; break; } catch { /* next */ } }
 // pedestrians: rigged character pack (animated in code)
@@ -132,10 +149,15 @@ const PEOPLE = ["47_female", "48_female", "49_female", "50_female", "51_female",
 const bodies = {}; // name -> rigged character (also the outfits sold in the clothes shop)
 await Promise.all(PEOPLE.map((n) => new GLTFLoader().loadAsync(`assets/models/people/${n}.glb`).then((g) => { bodies[n] = g.scene; }).catch(() => null)));
 const peopleTemplates = PEOPLE.map((n) => bodies[n]).filter(Boolean);
-const traffic = new Traffic(scene, map, sound, { assets });
+const traffic = new Traffic(scene, map, sound, { assets: vehicles });
+// props: shop displays, rifles (see CREDITS.md)
+const props = {};
+await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['mannequinA', 'props/mannequin_winter'], ['mannequinB', 'props/mannequin_oracle'], ['atelier', 'props/atelier']].map(async ([k, f, rotY]) => {
+  try { const g = (await new GLTFLoader().loadAsync(`assets/models/${f}.glb`)).scene; if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); props[k] = w; } else props[k] = g; } catch { /* missing: skip */ }
+}));
 await status('Launching boats at Sadarghat…');
 const landmarks = createLandmarks(scene, map, city);
-const sector1 = await createSector1(scene, map, city);
+const sector1 = await createSector1(scene, map, city, props);
 const people = new People(scene, map, { count: 110, templates: peopleTemplates });
 const minimap = new Minimap($('minimap'), map, city);
 const labels = map.pois.filter((p) => /marketplace|place_of_worship|school|college|park|playground|police|hospital|community_centre|bus_station/.test(p.a || ''));
@@ -182,30 +204,55 @@ function startSpot() {
 }
 
 
-// ---------- time of day (T) and quality (Q) ----------
-const TIMES = [
-  { name: 'Day', bloom: 0.25, tint: [1.03, 1.0, 0.94], elev: 38, az: 215, sun: '#ffe7c4', sunI: 2.6, hemi: 0.65, hemiSky: '#dfe6ee', env: 0.4, fog: '#c8c9c4', near: 25, far: 360, exp: 0.78, night: 0, turb: 14 },
-  { name: 'Evening', bloom: 0.45, tint: [1.08, 0.97, 0.86], elev: 7, az: 250, sun: '#ffa860', sunI: 1.7, hemi: 0.45, hemiSky: '#e8c8b0', env: 0.25, fog: '#c9a98e', near: 20, far: 320, exp: 0.85, night: 0.45, turb: 18 },
-  { name: 'Night', bloom: 0.95, tint: [0.95, 0.98, 1.08], elev: -12, az: 250, sun: '#8fa6d8', sunI: 0.12, hemi: 0.32, hemiSky: '#4a5a80', env: 0.05, fog: '#1b2030', near: 15, far: 260, exp: 1.0, night: 1, turb: 10 },
-];
-let tod = Math.max(0, TIMES.findIndex((x) => x.name.toLowerCase() === (Q.get('time') || '').toLowerCase()));
-function setTime(i) {
-  const T = TIMES[i];
-  sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - T.elev), THREE.MathUtils.degToRad(T.az));
+// ---------- time of day: a running clock (1 game hour = 1 real minute), and quality (Q) ----------
+const LOOK = {
+  day: { bloom: 0.25, tint: [1.03, 1.0, 0.94], sun: '#ffe7c4', sunI: 2.6, hemi: 0.65, hemiSky: '#dfe6ee', env: 0.4, fog: '#c8c9c4', near: 25, far: 360, exp: 0.78, night: 0, turb: 14 },
+  dawn: { bloom: 0.4, tint: [1.06, 0.98, 0.92], sun: '#ffb27a', sunI: 1.6, hemi: 0.45, hemiSky: '#d8c4c8', env: 0.25, fog: '#c4b0a4', near: 20, far: 320, exp: 0.85, night: 0.35, turb: 16 },
+  dusk: { bloom: 0.45, tint: [1.08, 0.97, 0.86], sun: '#ffa860', sunI: 1.7, hemi: 0.45, hemiSky: '#e8c8b0', env: 0.25, fog: '#c9a98e', near: 20, far: 320, exp: 0.85, night: 0.45, turb: 18 },
+  night: { bloom: 0.95, tint: [0.95, 0.98, 1.08], sun: '#8fa6d8', sunI: 0.12, hemi: 0.32, hemiSky: '#4a5a80', env: 0.05, fog: '#1b2030', near: 15, far: 260, exp: 1.0, night: 1, turb: 10 },
+};
+const KEYS = [[0, 'night'], [4.8, 'night'], [6.2, 'dawn'], [8, 'day'], [16.3, 'day'], [18, 'dusk'], [19.4, 'night'], [24, 'night']];
+const _ca = new THREE.Color(), _cb = new THREE.Color();
+function lookAt(h) {
+  let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1][0] <= h) i++;
+  const [h0, a] = KEYS[i], [h1, b] = KEYS[i + 1], t = Math.min(1, Math.max(0, (h - h0) / (h1 - h0 || 1))), A = LOOK[a], B = LOOK[b], o = {};
+  for (const k in A) {
+    if (typeof A[k] === 'number') o[k] = A[k] + (B[k] - A[k]) * t;
+    else if (Array.isArray(A[k])) o[k] = A[k].map((v, j) => v + (B[k][j] - v) * t);
+    else o[k] = '#' + _ca.set(A[k]).lerp(_cb.set(B[k]), t).getHexString();
+  }
+  // the sun crosses the sky from east (6:00) through south to west (18:00)
+  o.elev = h > 6 && h < 18 ? 62 * Math.sin((Math.PI * (h - 6)) / 12) : -12;
+  o.az = 90 + ((Math.min(18, Math.max(6, h)) - 6) / 12) * 180;
+  return o;
+}
+let lastEnv = -1;
+function setTime(T) {
+  sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - Math.max(T.elev, -12)), THREE.MathUtils.degToRad(T.az));
   sky.material.uniforms.sunPosition.value.copy(sunDir); sky.material.uniforms.turbidity.value = T.turb;
   sun.color.set(T.sun); sun.intensity = T.sunI; if (T.elev < 0) sunDir.set(0.3, 1, 0.2).normalize();
   hemi.intensity = T.hemi; hemi.color.set(T.hemiSky);
-  const mats = new Set([VMAT, PMAT]);
-  for (const a of Object.values(assets)) if (a) a.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.add(m)); });
-  scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.add(m)); });
-  mats.forEach((m) => { if ('envMapIntensity' in m) m.envMapIntensity = T.env; });
+  if (Math.abs(T.env - lastEnv) > 0.03) { // reflections: walk the materials only when it changed enough
+    lastEnv = T.env;
+    const mats = new Set([VMAT, PMAT]);
+    for (const a of [...Object.values(assets), ...Object.values(vehicles).flat().map((v) => v.scene)]) if (a) a.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.add(m)); });
+    scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.add(m)); });
+    mats.forEach((m) => { if ('envMapIntensity' in m) m.envMapIntensity = T.env; });
+  }
   scene.fog.color.set(T.fog); scene.fog.near = T.near; scene.fog.far = T.far;
   renderer.toneMappingExposure = T.exp;
-  sky.visible = T.elev > -5; scene.background = sky.visible ? null : new THREE.Color(T.fog);
+  sky.visible = T.elev > -5; if (!sky.visible) (scene.background ||= new THREE.Color()).set(T.fog); else scene.background = null;
   city.setNight(T.night);
   bloom.strength = T.bloom; grade.uniforms.uTint.value.setRGB(...T.tint);
   LIGHT_MAT.visible = T.night > 0.3; LIGHT_MAT.opacity = T.night;
-  $('tod').textContent = T.name;
+}
+// ?time=night / evening / morning / 21.5 still works for testing; otherwise the day starts at 9:30
+const START = { morning: 7, day: 10, evening: 17.6, night: 21 };
+let hour = Q.has('time') ? (START[Q.get('time').toLowerCase()] ?? (+Q.get('time') || 9.5)) : 9.5, clockT = 0;
+const clockText = () => { const h = Math.floor(hour), m = Math.floor((hour - h) * 60); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+function tickClock(dt) {
+  hour = (hour + dt / 60) % 24;
+  if ((clockT -= dt) <= 0) { clockT = 0.5; setTime(lookAt(hour)); $('tod').textContent = clockText(); }
 }
 let low = false;
 try { low = localStorage.getItem('khilgaon-low') === '1'; } catch {}
@@ -220,10 +267,9 @@ function setQuality(l) {
   try { localStorage.setItem('khilgaon-low', low ? '1' : '0'); } catch {}
 }
 addEventListener('keydown', (e) => {
-  if (e.code === 'KeyT') setTime((tod = (tod + 1) % TIMES.length));
   if (e.code === 'KeyQ') setQuality(!low);
 });
-setTime(tod); setQuality(low || Q.get('quality') === 'low');
+tickClock(0); setQuality(low || Q.get('quality') === 'low');
 
 // ---------- player ----------
 const keys = {};
@@ -270,6 +316,8 @@ const missions = new Missions(scene, map, nav, {
 });
 const shops = new Shops(scene, map, {
   player, traffic, missions, bodies: { ...bodies, tony: assets.jack },
+  display: { mannequinA: props.mannequinA, mannequinB: props.mannequinB, ak47: props.ak47, ak12: props.ak12,
+    bike: vehicles.bike?.[0]?.scene, auto: vehicles.cng?.find((v) => v.name === 'chennai')?.scene },
   ui: {
     shop: (h) => { const el = $('shop'); if (el.innerHTML !== h) el.innerHTML = h; el.style.display = h ? 'block' : 'none'; },
     toast: (h, sec) => { $('toast').innerHTML = h; $('toast').style.display = 'block'; toastT = sec; },
@@ -279,7 +327,7 @@ const shops = new Shops(scene, map, {
 // ---------- combat ----------
 let hurtT = 0;
 const combat = new Combat(scene, {
-  player, people, city, map, sound, camera, bodies,
+  player, people, city, map, sound, camera, bodies, guns: { ak12: props.ak12, ak47: props.ak47 },
   ui: {
     hud: (c) => { $('hpbar').style.width = Math.max(0, c.hp) + '%'; $('arbar').style.width = c.armour + '%'; const W = WEAPONS[c.weapon]; $('weapon').textContent = `${W.icon} ${W.name}${W.ammo ? ' · ' + (c.ammo[c.weapon] || 0) : ''}`; },
     toast: (h, sec) => { $('toast').innerHTML = h; $('toast').style.display = 'block'; toastT = sec; },
@@ -294,10 +342,10 @@ combat.onDown = () => {
 };
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (!started || bigmap.open || document.pointerLockElement !== renderer.domElement) return;
-  if (e.button === 0) combat.fire();
+  if (e.button === 0) { combat.trigger = true; combat.fire(); }
   if (e.button === 2) combat.aiming = true;
 });
-addEventListener('mouseup', (e) => { if (e.button === 2) combat.aiming = false; });
+addEventListener('mouseup', (e) => { if (e.button === 2) combat.aiming = false; if (e.button === 0) combat.trigger = false; });
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('wheel', (e) => { if (started && !bigmap.open && player.mode === 'walk') combat.cycle(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 addEventListener('keydown', (e) => {
@@ -377,6 +425,7 @@ function frame() {
   sound.setListener(player.pos.x, player.pos.z, -Math.sin(player.yaw), -Math.cos(player.yaw));
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);
   minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels, dt, nav);
+  tickClock(dt);
   missions.update(dt, t, player);
   shops.update(t);
   sector1.update(player.pos.x, player.pos.z);
