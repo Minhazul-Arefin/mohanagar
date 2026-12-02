@@ -7,15 +7,15 @@ import { Rig } from './rig.js';
 // per vehicle type: top speed (m/s), acceleration, steering, camera distance, camera height
 // per vehicle type: top speed (m/s), acceleration, braking, steering, tyre grip, mass (kg), body roll, camera
 export const DRIVE = {
-  car: { max: 26, acc: 7, brake: 15, turn: 1.7, grip: 7, mass: 1300, roll: 0.07, cam: 7.5, h: 1.5 },
-  bus: { max: 17, acc: 2.8, brake: 9, turn: 0.9, grip: 5, mass: 9000, roll: 0.06, cam: 13, h: 3.3 },
-  truck: { max: 18, acc: 2.6, brake: 9, turn: 0.95, grip: 5, mass: 8000, roll: 0.06, cam: 12, h: 3.0 },
-  ambulance: { max: 24, acc: 5, brake: 13, turn: 1.3, grip: 6, mass: 3000, roll: 0.08, cam: 9, h: 2.4 },
-  police: { max: 30, acc: 8, brake: 16, turn: 1.8, grip: 7.5, mass: 1500, roll: 0.06, cam: 7.5, h: 1.5 },
+  car: { max: 42, acc: 7.5, brake: 15, turn: 1.7, grip: 7, mass: 1300, roll: 0.07, cam: 7.5, h: 1.5 },
+  bus: { max: 23, acc: 2.8, brake: 9, turn: 0.9, grip: 5, mass: 9000, roll: 0.06, cam: 13, h: 3.3 },
+  truck: { max: 24, acc: 2.6, brake: 9, turn: 0.95, grip: 5, mass: 8000, roll: 0.06, cam: 12, h: 3.0 },
+  ambulance: { max: 33, acc: 5, brake: 13, turn: 1.3, grip: 6, mass: 3000, roll: 0.08, cam: 9, h: 2.4 },
+  police: { max: 45, acc: 8.5, brake: 16, turn: 1.8, grip: 7.5, mass: 1500, roll: 0.06, cam: 7.5, h: 1.5 },
   cycle: { max: 6.5, acc: 1.6, brake: 6, turn: 2.0, grip: 7, mass: 90, roll: 0.4, cam: 4.5, h: 1.4 },
   cng: { max: 15, acc: 3.6, brake: 10, turn: 1.9, grip: 6, mass: 450, roll: 0.1, cam: 6.5, h: 1.8 },
   rickshaw: { max: 7.5, acc: 1.6, brake: 6, turn: 1.6, grip: 5, mass: 180, roll: 0.08, cam: 6, h: 2.0 },
-  bike: { max: 24, acc: 6.5, brake: 14, turn: 2.3, grip: 8, mass: 200, roll: 0.5, cam: 5, h: 1.5 },
+  bike: { max: 33, acc: 7, brake: 14, turn: 2.3, grip: 8, mass: 200, roll: 0.5, cam: 5, h: 1.5 },
 };
 const NAME = { car: 'car', bus: 'bus', truck: 'truck', ambulance: 'ambulance', police: 'police car', cng: 'CNG', rickshaw: 'rickshaw', bike: 'motorbike', cycle: 'bicycle' };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -165,9 +165,10 @@ export class Player {
     let vf = v.vx * fx + v.vz * fz, vl = v.vx * fz - v.vz * fx;
     const vf0 = vf;
     // engine, brakes, drag, rolling resistance
-    if (thr) vf += (vf < -0.5 ? 14 : P.acc * Math.max(0, 1 - Math.max(0, vf) / P.max)) * dt;
+    // engine pulls strongly in low gears and fades toward top speed (≈150 km/h for cars)
+    if (thr) vf += (vf < -0.5 ? 14 : P.acc * Math.max(0, 1 - 0.85 * Math.pow(Math.max(0, vf) / P.max, 2))) * dt;
     else if (brk) vf -= (vf > 0.5 ? P.brake : P.acc * 0.6) * dt;
-    vf -= vf * (0.04 + Math.abs(vf) * 0.006) * dt + Math.sign(vf) * Math.min(Math.abs(vf), (thr || brk ? 0.15 : 0.7) * dt);
+    vf -= vf * (0.01 + Math.abs(vf) * 0.0006) * dt + Math.sign(vf) * Math.min(Math.abs(vf), (thr || brk ? 0.15 : 0.7) * dt);
     if (hb) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5 * dt);
     vf = Math.max(-P.max * 0.35, Math.min(P.max, vf));
     // steering: yaw rate builds up, weaker at high speed; the handbrake lets the tail swing out
@@ -340,7 +341,8 @@ export class Player {
     if (this.edgeT > 0) return '🌊 You have reached the edge of Mohanagar — the rivers ring the city. Turn back!';
     if (this.mode === 'drive') {
       const kmh = Math.round(Math.abs(this.veh.speed) * 3.6);
-      return `🚗 Driving ${NAME[this.veh.type] || 'vehicle'} · ${kmh} km/h · F get out · H horn · Space handbrake / drift`;
+      const gear = this.veh.speed < -0.3 ? 'R' : 1 + Math.min(4, Math.floor((Math.max(0, this.veh.speed) / (DRIVE[this.veh.type] || DRIVE.car).max) * 5));
+      return `🚗 Driving ${NAME[this.veh.type] || 'vehicle'} · ${kmh} km/h · gear ${gear} · F get out · H horn · Space handbrake / drift`;
     }
     if (this.mode === 'ride') return `🪑 Riding a ${NAME[this.veh.type] || 'vehicle'} · G get off`;
     const d = this.canDrive(), r = this.canRide();
