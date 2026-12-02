@@ -8,7 +8,7 @@ import { Rig } from './rig.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 // where the driver sits: x (+ = left side), root height, z as a fraction of half the length; wheel = hands forward
-const SEAT = { car: [-0.4, 0.12, 0.02, 1], police: [-0.4, 0.12, 0.02, 1], ambulance: [-0.45, 0.55, 0.62, 1], bus: [-0.6, 0.85, 0.8, 1], truck: [-0.5, 0.85, 0.72, 1],
+const SEAT = { // only open vehicles show a driver (cars, buses, trucks have tinted windows)
   cng: [0, 0.22, 0.25, 1], rickshaw: [0, 0.42, 0.45, 0], bike: [0, 0.32, -0.05, 0], cycle: [0, 0.3, -0.05, 0] };
 
 export const VMAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.2, side: THREE.DoubleSide });
