@@ -6,7 +6,7 @@ Definitions live in `src/sectors.js`.
 
 | # | Sector | Rows / cols | Key places | Status |
 |---|---|---|---|---|
-| **1** | Motijheel · Ramna · Khilgaon | B / C | Khilgaon Flyover (spawn), Taltola Market, Shapla Chattar, Baitul Mukarram, Kamalapur, Stadium, Ramna, Shahbag, Dhaka University | 🚧 first pass done — check it in game |
+| **1** | Motijheel · Ramna · Khilgaon | B / C | Khilgaon Flyover (spawn), Taltola Market, Shapla Chattar, Baitul Mukarram, Kamalapur, Stadium, Ramna, Shahbag, Dhaka University | ✅ built — waiting for an in-game check |
 | 2 | Puran Dhaka · Sadarghat | A / C | Sadarghat terminal, Ahsan Manzil, Babubazar Bridge, Gulistan, launches on the Buriganga | |
 | 3 | Dhanmondi · New Market · Mohammadpur | B / W | Dhanmondi Lake, New Market, Science Lab, Mohammadpur | |
 | 4 | Tejgaon · Hatirjheel · Mohakhali · Gulshan 1 | C / C | Hatirjheel lake & bridges, Mohakhali Flyover, Tejgaon, Gulshan 1 | |
@@ -37,4 +37,10 @@ Definitions live in `src/sectors.js`.
 - **Buildings**: Motijheel / Dilkusha business district gets 10–24 floor towers where OSM has no height.
 - **Missions** (`src/missions.js`): *The Tea Parcel* (Taltola ↔ Kamalapur), *Shapla Run* (drive: Shapla Chattar → Baitul Mukarram →
   Shaheed Minar), *Flowers for Ekushey* (on foot: Shahbag → DU → Shaheed Minar). Yellow beacon + **E** to start.
-- **Still to do**: Ramna Park / Shahbag details, Curzon Hall, Taltola market stalls, Khilgaon-specific street life, a visual check.
+- **Dhaka University**: Curzon Hall (red brick, horseshoe arcades, domed porch and corner chhatris), Aparajeyo Bangla and the
+  Raju Memorial (stylised figure groups).
+- **Parks**: Ramna Park, Suhrawardy Udyan and Osmani Udyan planted densely (~3,800 instanced trees), footpaths with benches,
+  and the great Ramna Batamul banyan by the lake with its stage.
+- **Markets**: Shahbag flower stalls (buckets of roses and marigolds, garlands) and a Taltola vegetable bazaar.
+- **Roads**: tree-lined medians on dual carriageways (no trees under flyovers).
+- **Still to do**: fix anything found in the in-game check.

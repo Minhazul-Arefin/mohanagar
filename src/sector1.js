@@ -14,12 +14,15 @@ const SITE = {
   kamalapur: { x: 1667, z: 6361 },    // Kamalapur Railway Station (OSM outline centre)
   minar: { x: -1361, z: 6790 },       // Central Shaheed Minar plaza
   shapla: { x: 1185, z: 6903 },       // Shapla Chattar roundabout, Motijheel
+  curzon: { x: -823, z: 6812 },       // Curzon Hall, Dhaka University
+  aparajeyo: { x: -1752, z: 6012 },   // Aparajeyo Bangla, in front of the Arts Faculty
+  raju: { x: -1459, z: 6229 },        // Raju Memorial Sculpture, TSC
 };
 
 export function sector1Plan(map) {
   const a = map.toXZ(23.7350, 90.4135), b = map.toXZ(23.7262, 90.4225); // Motijheel / Dilkusha business district
   return {
-    skip: [SITE.baitul, SITE.stadium, SITE.kamalapur, SITE.minar].map((s) => ({ x: s.x, z: s.z, r: 6 })),
+    skip: [SITE.baitul, SITE.stadium, SITE.kamalapur, SITE.minar, SITE.curzon].map((s) => ({ x: s.x, z: s.z, r: 6 })),
     tall: [{ x0: a.x, z0: a.z, x1: b.x, z1: b.z, min: 10, max: 24 }],
   };
 }
@@ -174,13 +177,203 @@ function shapla(b, water, add) {
   add(ring(x, z, R + 0.3, 24), 0.7);
 }
 
-export function createSector1(scene, map, city) {
+// ---------- Curzon Hall: red brick, horseshoe arcades, domed pavilions ----------
+function curzon(b, add) {
+  const { x, z } = SITE.curzon, W = 94, D = 48, H = 11, BR = '#9e4630', CR = '#e9dcbc', DK = '#3a2a24';
+  b.box(W, H, D, BR, x, H / 2, z);
+  b.box(W + 0.6, 0.6, D + 0.6, CR, x, H + 0.3, z);                      // cornice
+  b.box(W + 0.4, 0.4, D + 0.4, CR, x, 5.6, z);                          // floor band
+  for (let k = 0; k < Math.floor(W / 2.2); k++) b.box(0.7, 0.8, D + 0.7, CR, x - W / 2 + 1 + k * 2.2, H + 1, z); // parapet kiosks
+  const arch = (cx, cy, cz, nx, nz) => { // cream frame, dark opening, round top
+    const ry = Math.atan2(nx, nz);
+    b.box(2.5, 3.2, 0.25, CR, cx, cy, cz, 0, ry, 0);
+    b.geom(unitCyl(14), CR, cx + nx * 0.02, cy + 1.6, cz + nz * 0.02, Math.PI / 2, ry, 0, 1.25, 0.25, 1.25, 'YXZ');
+    b.box(1.9, 3.0, 0.3, DK, cx + nx * 0.03, cy - 0.15, cz + nz * 0.03, 0, ry, 0);
+    b.geom(unitCyl(14), DK, cx + nx * 0.05, cy + 1.35, cz + nz * 0.05, Math.PI / 2, ry, 0, 0.95, 0.3, 0.95, 'YXZ');
+  };
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 26; k++) { const ax = x - W / 2 + 3 + k * ((W - 6) / 25); if (Math.abs(ax - x) < 8) continue; for (const f of [0, 1]) arch(ax, 2.3 + f * 5.4, z + s * (D / 2 + 0.05), 0, s); }
+    for (let k = 0; k < 12; k++) for (const f of [0, 1]) arch(x + s * (W / 2 + 0.05), 2.3 + f * 5.4, z - D / 2 + 4 + k * ((D - 8) / 11), s, 0);
+    // central porch with a dome
+    b.box(16, 15, 5, BR, x, 7.5, z + s * (D / 2 + 2.5)); b.box(16.6, 0.7, 5.6, CR, x, 15.2, z + s * (D / 2 + 2.5));
+    for (const t of [-1, 0, 1]) arch(x + t * 4.5, 2.6, z + s * (D / 2 + 5.05), 0, s);
+    b.geom(UNIT_HEMI, CR, x, 15.5, z + s * (D / 2 + 1.5), 0, 0, 0, 4.2, 4.6, 4.2);
+    b.geom(unitCyl(8, 0.1), CR, x, 20.6, z + s * (D / 2 + 1.5), 0, 0, 0, 0.3, 1.4, 0.3);
+  }
+  // corner towers with chhatris
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const tx = x + sx * (W / 2 - 2), tz = z + sz * (D / 2 - 2);
+    b.box(6, 15, 6, BR, tx, 7.5, tz); b.box(6.6, 0.6, 6.6, CR, tx, 15.3, tz);
+    for (const a of [0.785, 2.356, 3.927, 5.498]) b.box(0.35, 2.6, 0.35, CR, tx + Math.cos(a) * 2.1, 16.9, tz + Math.sin(a) * 2.1);
+    b.geom(UNIT_HEMI, CR, tx, 18.2, tz, 0, 0, 0, 2.6, 2.4, 2.6);
+  }
+  add(rect(x, z, W, D), H + 1);
+  for (const s of [-1, 1]) add(rect(x, z + s * (D / 2 + 2.5), 16, 5), 15);
+}
+
+// ---------- stylised bronze/stone figure groups (Aparajeyo Bangla, Raju Memorial) ----------
+function figure(b, x, z, ry, h, c, opts = {}) {
+  const f = new GeoBuilder(), s = h / 1.75;
+  f.geom(unitCyl(10, 0.75), c, 0, 0.45 * s, 0, 0, 0, 0, 0.22 * s, 0.9 * s, 0.16 * s);           // legs / lungi or sari
+  f.geom(unitCyl(10, 0.8), c, 0, 1.15 * s, 0, 0, 0, 0, 0.21 * s, 0.55 * s, 0.14 * s);           // torso
+  f.geom(UNIT_SPHERE, c, 0, 1.58 * s, 0, 0, 0, 0, 0.12 * s, 0.14 * s, 0.13 * s);                 // head
+  for (const sd of [-1, 1]) {
+    const up = opts.raise === sd;
+    f.geom(unitCyl(6), c, sd * 0.27 * s, (up ? 1.55 : 1.05) * s, 0, 0, 0, sd * (up ? -0.25 : 0.12), 0.05 * s, 0.6 * s, 0.05 * s);
+  }
+  if (opts.rifle) f.box(0.05 * s, 0.05 * s, 1.0 * s, c, 0.3 * s, 1.5 * s, 0, 1.2, 0, 0);
+  b.append(f.build(), x, opts.y || 0, z, ry);
+}
+function sculptures(b, col) {
+  const A = SITE.aparajeyo, BZ = '#6f6a5e';
+  b.box(7, 1.8, 5, '#d8d4ca', A.x, 0.9, A.z); b.box(7.6, 0.3, 5.6, '#bdb8ad', A.x, 0.15, A.z);
+  figure(b, A.x - 1.3, A.z, Math.PI, 2.7, BZ, { y: 1.8, rifle: true });  // freedom-fighter student
+  figure(b, A.x, A.z - 0.4, Math.PI, 2.9, BZ, { y: 1.8, raise: 1 });      // farmer with a raised arm
+  figure(b, A.x + 1.3, A.z, Math.PI, 2.5, BZ, { y: 1.8 });                // the woman with a first-aid bag
+  col(A.x, A.z, 3.4);
+  const R = SITE.raju, ST = '#55524c';
+  b.box(6, 1.2, 3, '#c9c4b8', R.x, 0.6, R.z);
+  for (let k = 0; k < 7; k++) figure(b, R.x - 2.4 + k * 0.8, R.z + (k % 2) * 0.3, 0, 2.2, ST, { y: 1.2, raise: k === 3 ? 1 : 0 });
+  col(R.x, R.z, 2.4);
+}
+
+// ---------- parks: dense instanced trees, paths, benches, the Ramna Batamul ----------
+const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+const segD = (x, z, a, c) => { const dx = c[0] - a[0], dz = c[1] - a[1], L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L)); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); };
+async function parks(b, scene, map, city, rnd) {
+  const out = [];
+  const trunkG = new THREE.CylinderGeometry(0.2, 0.32, 1, 6).translate(0, 0.5, 0);
+  const crownG = new THREE.IcosahedronGeometry(1, 1);
+  { const p = crownG.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.82 + 0.3 * Math.abs(Math.sin(p.getX(i) * 5.1 + p.getY(i) * 3.7 + p.getZ(i) * 4.3)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); } crownG.computeVertexNormals(); }
+  const trunkM = new THREE.MeshStandardMaterial({ color: '#5a4434', roughness: 0.95 }), crownM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 });
+  const GREENS = ['#355f22', '#3f6b2a', '#4a7a2c', '#2d5420', '#567d34'].map((c) => new THREE.Color(c));
+  const water = city.bigAreas.filter((a) => a.k === 'water');
+  for (const [name, la, lo, spacing] of [['Ramna Park', 23.7380, 90.4006, 10], ['Suhrawardy Udyan', 23.7330, 90.3985, 11], ['Osmani Udyan', 23.7300, 90.4080, 10]]) {
+    const c = map.toXZ(la, lo);
+    const area = city.bigAreas.find((a) => a.k === 'grass' && c.x > a.x0 && c.x < a.x1 && c.z > a.z0 && c.z < a.z1 && inPoly(a.P, c.x, c.z));
+    if (!area) continue;
+    const wet = water.filter((w) => w.x1 > area.x0 && w.x0 < area.x1 && w.z1 > area.z0 && w.z0 < area.z1);
+    // buildings inside the park (OSM tiles)
+    const blds = [];
+    for (let i = Math.floor(area.x0 / map.TILE); i <= Math.floor(area.x1 / map.TILE); i++) for (let j = Math.floor(area.z0 / map.TILE); j <= Math.floor(area.z1 / map.TILE); j++) {
+      let d; try { d = await map.loadTile(i, j); } catch { continue; }
+      for (const bb of (d && d.b) || []) { const P = []; for (let q = 0; q < bb.p.length; q += 2) P.push([bb.p[q], bb.p[q + 1]]); const xs = P.map((p) => p[0]), zs = P.map((p) => p[1]); if (Math.max(...xs) > area.x0 && Math.min(...xs) < area.x1 && Math.max(...zs) > area.z0 && Math.min(...zs) < area.z1) blds.push({ P, x0: Math.min(...xs) - 3, x1: Math.max(...xs) + 3, z0: Math.min(...zs) - 3, z1: Math.max(...zs) + 3 }); }
+    }
+    const isWet = (x, z, m = 0) => wet.some((w) => x > w.x0 - m && x < w.x1 + m && z > w.z0 - m && z < w.z1 + m && (inPoly(w.P, x, z) || (m && [[m, 0], [-m, 0], [0, m], [0, -m]].some(([dx, dz]) => inPoly(w.P, x + dx, z + dz)))));
+    const inBld = (x, z) => blds.some((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && (inPoly(q.P, x, z) || inPoly(q.P, x + 2.5, z) || inPoly(q.P, x - 2.5, z) || inPoly(q.P, x, z + 2.5) || inPoly(q.P, x, z - 2.5)));
+    const ok = (x, z) => inPoly(area.P, x, z) && !isWet(x, z, 2.5) && !inBld(x, z) && !(map.nearestRoad(x, z)?.d < 3);
+    // footpaths: a few straight walks between edge points through the middle
+    const paths = [];
+    const mid = [(area.x0 + area.x1) / 2, (area.z0 + area.z1) / 2];
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI + rnd() * 0.5, R = Math.max(area.x1 - area.x0, area.z1 - area.z0);
+      const A = [mid[0] + Math.cos(a) * R, mid[1] + Math.sin(a) * R], B = [mid[0] - Math.cos(a) * R, mid[1] - Math.sin(a) * R];
+      let run = null;
+      for (let t = 0; t <= 1.0001; t += 1 / 120) {
+        const x = A[0] + (B[0] - A[0]) * t, z = A[1] + (B[1] - A[1]) * t, good = inPoly(area.P, x, z) && !isWet(x, z, 1.5) && !inBld(x, z);
+        if (good) { if (!run) run = [x, z]; run[2] = x; run[3] = z; }
+        if ((!good || t > 1) && run) { if (Math.hypot(run[2] - run[0], run[3] - run[1]) > 20) paths.push([[run[0], run[1]], [run[2], run[3]]]); run = null; }
+      }
+    }
+    for (const [P0, P1] of paths) {
+      const L = Math.hypot(P1[0] - P0[0], P1[1] - P0[1]), dx = (P1[0] - P0[0]) / L, dz = (P1[1] - P0[1]) / L, nx = -dz * 1.3, nz = dx * 1.3;
+      b.quad([P0[0] + nx, 0.045, P0[1] + nz], [P1[0] + nx, 0.045, P1[1] + nz], [P1[0] - nx, 0.045, P1[1] - nz], [P0[0] - nx, 0.045, P0[1] - nz], [[0, 0], [0, 0], [0, 0], [0, 0]], '#b9ab8c');
+      for (let s = 12; s < L - 6; s += 26) { const bx = P0[0] + dx * s - nx * 1.6, bz = P0[1] + dz * s - nz * 1.6, ry = Math.atan2(dx, dz); b.box(0.5, 0.08, 1.8, '#6b4a2b', bx, 0.45, bz, 0, ry, 0); b.box(0.08, 0.5, 1.8, '#6b4a2b', bx - Math.cos(ry) * -0.25, 0.7, bz + Math.sin(ry) * -0.25, 0, ry, 0); for (const e of [-0.7, 0.7]) b.box(0.4, 0.45, 0.08, '#444', bx + dx * e, 0.22, bz + dz * e, 0, ry, 0); }
+    }
+    const nearPath = (x, z) => paths.some(([P0, P1]) => segD(x, z, P0, P1) < 3.2);
+    // trees on a jittered grid, in 160 m blocks so far ones can be hidden / culled
+    const blocks = new Map();
+    for (let x = area.x0 + spacing / 2; x < area.x1; x += spacing) for (let z = area.z0 + spacing / 2; z < area.z1; z += spacing) {
+      const tx = x + (rnd() - 0.5) * spacing * 0.8, tz = z + (rnd() - 0.5) * spacing * 0.8;
+      if (rnd() < 0.12 || !ok(tx, tz) || nearPath(tx, tz)) continue;
+      const k = Math.floor(tx / 160) + ',' + Math.floor(tz / 160); if (!blocks.has(k)) blocks.set(k, []);
+      blocks.get(k).push([tx, tz, 0.8 + rnd() * 0.6, Math.floor(rnd() * GREENS.length)]);
+      city.addColumn(tx, tz, 0.35);
+    }
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (const list of blocks.values()) {
+      const tr = new THREE.InstancedMesh(trunkG, trunkM, list.length), cr = new THREE.InstancedMesh(crownG, crownM, list.length);
+      let cx = 0, cz = 0;
+      list.forEach(([x, z, s, g], i) => {
+        cx += x / list.length; cz += z / list.length;
+        tr.setMatrixAt(i, m4.compose(v.set(x, 0, z), q.identity(), sc.set(s, 4.2 * s, s)));
+        q.setFromAxisAngle(v.set(0, 1, 0), x * 1.7 + z);
+        cr.setMatrixAt(i, m4.compose(v.set(x, 5.6 * s, z), q, sc.set(3.4 * s, 2.6 * s, 3.4 * s)));
+        cr.setColorAt(i, GREENS[g]);
+      });
+      for (const m of [tr, cr]) { m.castShadow = true; m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); out.push({ m, x: cx, z: cz }); }
+    }
+    // the Ramna Batamul: the great banyan by the lake (Pohela Boishakh's stage)
+    if (name === 'Ramna Park' && wet.length) {
+      const lake = wet.sort((p, r) => (r.x1 - r.x0) * (r.z1 - r.z0) - (p.x1 - p.x0) * (p.z1 - p.z0))[0];
+      let bx = (lake.x0 + lake.x1) / 2, bz = lake.z1 + 25;
+      for (let t = 0; t < 40 && !ok(bx, bz); t++) bz += 4;
+      if (ok(bx, bz)) {
+        b.geom(unitCyl(10, 0.8), '#5d4a3a', bx, 3, bz, 0, 0, 0, 1.6, 6, 1.6);
+        for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2, r = 6 + (k % 3) * 3; b.geom(unitCyl(6, 0.4), '#6b5644', bx + Math.cos(a) * r / 2, 6.5, bz + Math.sin(a) * r / 2, 0, -a, 1.1, 0.5, r * 1.15, 0.5, 'YXZ'); b.geom(unitCyl(5), '#7a6450', bx + Math.cos(a) * r, 3.5, bz + Math.sin(a) * r, 0, 0, 0, 0.18, 7, 0.18); }
+        for (let k = 0; k < 14; k++) { const a = rnd() * 6.28, r = rnd() * 9; b.geom(UNIT_SPHERE, pick3(rnd, ['#2f5a22', '#3a6a28', '#447430']), bx + Math.cos(a) * r, 9 + rnd() * 3, bz + Math.sin(a) * r, 0, 0, 0, 5 + rnd() * 2, 3, 5 + rnd() * 2); }
+        b.box(16, 0.8, 7, '#d8cfbd', bx, 0.4, bz + 12);                    // the stage under it
+        city.addColumn(bx, bz, 1.7);
+      }
+    }
+  }
+  return out;
+}
+const pick3 = (rnd, a) => a[Math.floor(rnd() * a.length)];
+
+// ---------- market stalls: Shahbag flowers, Taltola bazaar ----------
+function stalls(b, map, add, kind, pts) {
+  const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z);
+  const A = { x: Math.min(...xs), z: Math.min(...zs) }, B = { x: Math.max(...xs), z: Math.max(...zs) };
+  const L = Math.hypot(B.x - A.x, B.z - A.z), n = Math.max(6, Math.floor(L / 3.4));
+  const FL = ['#d81b60', '#c62828', '#ff8f00', '#fdd835', '#ffffff', '#f06292', '#ab47bc', '#ffb300'];
+  const VEG = ['#2e7d32', '#c62828', '#f9a825', '#6d4c41', '#7cb342', '#ef6c00', '#8d6e63', '#e0e0e0'];
+  const ROOF = kind === 'flower' ? ['#e0e0e0', '#1565c0', '#2e7d32'] : ['#1565c0', '#ef6c00', '#00897b', '#6d6d6d'];
+  let placed = 0;
+  for (let k = 0; k <= n; k++) {
+    const t = k / n, px = A.x + (B.x - A.x) * t, pz = A.z + (B.z - A.z) * t;
+    const nr = map.nearestRoad(px, pz); if (!nr || nr.seg.r.w < 5) continue;
+    const s = nr.seg, sl = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1, dx = (s.bx - s.ax) / sl, dz = (s.bz - s.az) / sl;
+    const tt = Math.max(0, Math.min(1, ((px - s.ax) * dx + (pz - s.az) * dz) / sl)), qx = s.ax + dx * sl * tt, qz = s.az + dz * sl * tt;
+    let nx = -dz, nz = dx; if ((px - qx) * nx + (pz - qz) * nz < 0) { nx = -nx; nz = -nz; }
+    const off = s.w / 2 + 1.5, cx = qx + nx * off, cz = qz + nz * off, ry = Math.atan2(dx, dz);
+    const u = (a, o) => [cx + dx * a + nx * o, cz + dz * a + nz * o];
+    // counter, back, poles, tarp roof
+    let p = u(0, 0.1); b.box(2.8, 0.85, 1.1, '#8d6e4a', p[0], 0.43, p[1], 0, ry, 0);
+    p = u(0, 0.75); b.box(2.9, 2.3, 0.06, '#a1887f', p[0], 1.15, p[1], 0, ry, 0);
+    for (const e of [-1.4, 1.4]) for (const o of [-0.5, 0.75]) { p = u(e, o); b.box(0.06, 2.5, 0.06, '#777', p[0], 1.25, p[1]); }
+    p = u(0, 0.1); b.box(3.2, 0.05, 1.9, ROOF[k % ROOF.length], p[0], 2.55, p[1], 0.12 * (kind === 'flower' ? 1 : -1), ry, 0, 'YXZ');
+    // goods
+    const G = kind === 'flower' ? FL : VEG;
+    for (let i = 0; i < 6; i++) {
+      p = u(-1.1 + i * 0.44, -0.05);
+      if (kind === 'flower') { b.geom(unitCyl(8, 1.2), '#5d6d7e', p[0], 1.0, p[1], 0, 0, 0, 0.16, 0.3, 0.16); b.geom(UNIT_SPHERE, G[(k * 3 + i) % G.length], p[0], 1.32, p[1], 0, 0, 0, 0.24, 0.2, 0.24); }
+      else b.geom(UNIT_SPHERE, G[(k * 5 + i) % G.length], p[0], 0.98, p[1], 0, 0, 0, 0.22, 0.12, 0.22);
+    }
+    if (kind === 'flower') for (let i = 0; i < 5; i++) { p = u(-1.2 + i * 0.6, -0.65); b.geom(unitCyl(6), FL[(i + k) % FL.length], p[0], 2.0, p[1], 0, 0, 0, 0.05, 0.9, 0.05); } // hanging garlands
+    const c0 = u(-1.45, -0.45), c1 = u(1.45, -0.45), c2 = u(1.45, 0.8), c3 = u(-1.45, 0.8);
+    add([c0, c1, c2, c3], 1.0);
+    placed++;
+  }
+  return placed;
+}
+
+export async function createSector1(scene, map, city) {
   const b = new GeoBuilder();
   city.signs = [];
   const add = (P, H) => city.addCollider(P, H), col = (x, z, r) => city.addColumn(x, z, r);
   const water = new THREE.Mesh(undefined, WATER);
   baitul(b, add, city); stadium(b, add); kamalapur(b, add, col, city); minar(b, col); shapla(b, water, add);
+  curzon(b, add); sculptures(b, col);
+  let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  const trees = await parks(b, scene, map, city, rnd);
+  const florists = map.pois.filter((p) => p.a === 'florist' && Math.hypot(p.x + 1430, p.z - 5715) < 80);
+  const nFlower = florists.length >= 2 ? stalls(b, map, add, 'flower', florists) : 0;
+  const tt = map.toXZ(23.7516, 90.4247), nVeg = stalls(b, map, add, 'veg', [{ x: tt.x - 35, z: tt.z - 20 }, { x: tt.x + 35, z: tt.z + 20 }]);
   const mesh = new THREE.Mesh(b.build(), MAT); mesh.castShadow = true; mesh.receiveShadow = true;
   scene.add(mesh, water, ...city.signs);
-  return { mesh, sites: SITE };
+  return {
+    mesh, sites: SITE, trees, stalls: nFlower + nVeg,
+    update(px, pz) { for (const t of trees) t.m.visible = Math.abs(t.x - px) < 700 && Math.abs(t.z - pz) < 700; },
+  };
 }

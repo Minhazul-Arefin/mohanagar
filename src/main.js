@@ -131,7 +131,7 @@ const peopleTemplates = (await Promise.all(PEOPLE.map((n) => new GLTFLoader().lo
 const traffic = new Traffic(scene, map, sound, { assets });
 await status('Launching boats at Sadarghat…');
 const landmarks = createLandmarks(scene, map, city);
-const sector1 = createSector1(scene, map, city);
+const sector1 = await createSector1(scene, map, city);
 const people = new People(scene, map, { count: 110, templates: peopleTemplates });
 const minimap = new Minimap($('minimap'), map, city);
 const labels = map.pois.filter((p) => /marketplace|place_of_worship|school|college|park|playground|police|hospital|community_centre|bus_station/.test(p.a || ''));
@@ -334,6 +334,7 @@ function frame() {
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);
   minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels, dt, nav);
   missions.update(dt, t, player);
+  sector1.update(player.pos.x, player.pos.z);
   if (toastT > 0 && (toastT -= dt) <= 0) $('toast').style.display = 'none';
   const g = nav.update(dt, player.pos.x, player.pos.z), gps = $('gps');
   if (g && g.arrived) { gps.style.display = 'flex'; gps.querySelector('.txt').textContent = `✅ Arrived: ${g.arrived}`; gps.querySelector('.arrow').style.display = 'none'; setTimeout(() => { if (!nav.dest) gps.style.display = 'none'; }, 4000); }

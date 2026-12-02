@@ -75,13 +75,14 @@ function keepRanges(len, cuts, trim) {
 }
 
 const NOWIRE = { push() {} };
+const CityMap_proj = (s, x, z) => { const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)); return Math.hypot(x - s.ax - dx * t, z - s.az - dz * t); };
 export function createCity(scene, renderer, map, opts = {}) {
   const out = { gates: map.crossings, tiles: new Map() };
   // opts.skip: [{x, z, r}] OSM buildings whose centre is here are replaced by hand-made landmarks
   // opts.tall: [{x0, z0, x1, z1, min, max}] business districts with high-rises (when OSM has no height)
   const SKIP = opts.skip || [], TALL = opts.tall || [];
   // colliders for hand-made landmarks (not part of any tile)
-  const stat = { polys: [], circles: [], polyGrid: new Map() };
+  const stat = { polys: [], circles: [], polyGrid: new Map(), circleGrid: new Map() };
   const PC = 32, TS = map.TILE;
   // per-tile build context (one tile is built at a time)
   let ch, wire, pillarAt, cur;
@@ -399,6 +400,8 @@ export function createCity(scene, renderer, map, opts = {}) {
           let i = 1; while (i < sp.length - 1 && spc[i] < s0) i++;
           const p = sp[i - 1], q = sp[i], t = (s0 - spc[i - 1]) / ((spc[i] - spc[i - 1]) || 1), n = Ns[i];
           const x = p.x + (q.x - p.x) * t + n[0] * mid, z = p.z + (q.z - p.z) * t + n[1] * mid;
+          const under = [...map.segsNear(x, z)].some((g) => g.r.elev && Math.max(g.ay, g.by) > 2 && CityMap_proj(g, x, z) < g.w / 2 + 4);
+          if (under) continue; // no trees growing into a flyover
           if (rng() < 0.8) tree(x, z, rand(0.75, 1.1));
           else { const pl = ch.b(x, z, 'plain'); for (let k = 0; k < 3; k++) pl.geom(UNIT_ICO, pick(['#3f6b2a', '#4d7c2f', '#5c8a34']), x + rand(-0.5, 0.5), top + 0.35, z + rand(-0.5, 0.5), 0, 0, 0, 0.55, 0.45, 0.55); }
         }
@@ -958,7 +961,10 @@ export function createCity(scene, renderer, map, opts = {}) {
       const k = i * 100000 + j; if (!stat.polyGrid.has(k)) stat.polyGrid.set(k, []); stat.polyGrid.get(k).push(poly);
     }
   };
-  out.addColumn = (x, z, r, top = 99) => stat.circles.push({ x, z, r, top });
+  out.addColumn = (x, z, r, top = 99) => {
+    const c = { x, z, r, top }, k = Math.floor(x / PC) * 100000 + Math.floor(z / PC);
+    stat.circles.push(c); if (!stat.circleGrid.has(k)) stat.circleGrid.set(k, []); stat.circleGrid.get(k).push(c);
+  };
   const polysAt = function* (x, z) {
     const k = Math.floor(x / PC) * 100000 + Math.floor(z / PC);
     for (const t of near(x, z)) for (const p of t.polyGrid.get(k) || []) yield p;
@@ -978,7 +984,8 @@ export function createCity(scene, renderer, map, opts = {}) {
           }
         }
       }
-      for (const c of t.circles) {
+      const cl = t.circleGrid ? [-1, 0, 1].flatMap((di) => [-1, 0, 1].flatMap((dj) => t.circleGrid.get((ci + di) * 100000 + cj + dj) || [])) : t.circles;
+      for (const c of cl) {
         if (p.y > c.top) continue;
         const dx = p.x - c.x, dz = p.z - c.z; if (Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
         if (c.parked) {
