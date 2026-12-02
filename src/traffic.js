@@ -69,6 +69,23 @@ export class Traffic {
     if (p.length < 12) { const m = VEHICLES[type](); p.push(m); return m; }
     return pick(p);
   }
+  // a vehicle the player owns (bought at the showroom): parked at x,z, never despawned
+  spawnParked(type, x, z, yaw, forceAsset = true) {
+    let m;
+    if (forceAsset && this.assets[type]) { const a = this.assets[type]; m = { asset: this.variant(type), len: a.userData.len, wid: a.userData.wid, speed: 10, horn: type === 'rickshaw' ? 'bell' : type, type, crew: false }; }
+    else m = this.model(type);
+    let mesh;
+    if (m.asset) { mesh = new THREE.Group(); mesh.add(m.asset.clone(true)); mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; }); }
+    else { mesh = new THREE.Mesh(m.geo, VMAT); mesh.castShadow = true; }
+    mesh.rotation.order = 'YXZ';
+    const lights = new THREE.Mesh(lightGeo(m), LIGHT_MAT); lights.frustumCulled = false; mesh.add(lights);
+    this.scene.add(mesh);
+    const v = { id: this.nextId++, type, e: null, dir: 1, s: 0, speed: 0, max: m.speed, halfLen: m.len / 2, halfW: m.wid / 2, mesh,
+      pos: new THREE.Vector3(x, 0.1, z), fx: Math.sin(yaw), fz: Math.cos(yaw), yaw, stuck: 0, ghost: 0, honkCd: 0, horn: m.horn, lat: 0, parked: true, owned: true, crewOff: true };
+    mesh.position.copy(v.pos); mesh.rotation.y = yaw;
+    this.vehicles.push(v);
+    return v;
+  }
   spawn(px, pz, minR, maxR) {
     const edges = this.map.edgesNear(px, pz, maxR);
     if (!edges.length) return;
@@ -159,7 +176,7 @@ export class Traffic {
     // keep the bubble around the player full
     for (let i = V.length - 1; i >= 0; i--) {
       const v = V[i];
-      if (v.player || v.passenger) continue;
+      if (v.player || v.passenger || v.owned) continue;
       if (Math.hypot(v.pos.x - player.x, v.pos.z - player.z) > this.R + 40) { this.remove(v); V.splice(i, 1); }
     }
     for (let k = 0; k < 4 && V.length < this.count; k++) this.spawn(player.x, player.z, V.length < this.count * 0.5 ? 15 : this.R * 0.55, this.R);

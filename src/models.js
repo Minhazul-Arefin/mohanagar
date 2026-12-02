@@ -124,6 +124,7 @@ export const VEHICLES = {
     return { geo: b.build(), len, wid, speed: rand(8, 12), horn: 'car', type: 'car' };
   },
   bus() {
+    if (rng() < 0.25) return VEHICLES.brtc();
     const b = new GeoBuilder(), len = 10.5, wid = 2.5, c = pick(BUS_COLORS), c2 = pick(STRIPES);
     rbox(b, wid, 2.6, len, 0.3, c, 0, 1.85, 0);
     rbox(b, wid + 0.03, 0.95, len * 0.84, 0.1, GLASS, 0, 2.45, -0.4);
@@ -141,6 +142,24 @@ export const VEHICLES = {
       for (const t of [-1, 1]) wheel(b, s * 1.05, 0.5, t * 3.4, 0.5, 0.32);
     }
     return { geo: b.build(), len, wid, speed: rand(7, 9.5), horn: 'bus', type: 'bus' };
+  },
+  // red BRTC double-decker
+  brtc() {
+    const b = new GeoBuilder(), len = 10.8, wid = 2.5, R = '#c62828';
+    rbox(b, wid, 4.0, len, 0.35, R, 0, 2.55, 0);
+    for (const y of [2.25, 3.95]) rbox(b, wid + 0.03, 0.85, len * 0.86, 0.1, GLASS, 0, y, -0.3);
+    rbox(b, wid * 0.92, 1.0, 0.1, 0.05, GLASS, 0, 2.2, len / 2 - 0.02);
+    rbox(b, wid * 0.92, 0.85, 0.1, 0.05, GLASS, 0, 3.95, len / 2 - 0.02);
+    b.box(wid + 0.04, 0.22, len * 0.97, '#f5f5f5', 0, 1.6, 0);
+    b.box(wid + 0.04, 0.12, len * 0.97, '#f5f5f5', 0, 3.2, 0);
+    b.box(1.5, 0.3, 0.04, '#111', 0, 3.3, len / 2 + 0.04);
+    b.box(0.05, 2.0, 1.0, '#2a2a2a', wid / 2 + 0.02, 1.5, len / 2 - 1.6);
+    for (const s of [-1, 1]) {
+      b.box(0.3, 0.2, 0.05, '#fff6d0', s * 0.9, 0.95, len / 2 + 0.03);
+      b.box(0.2, 0.3, 0.05, '#b3121b', s * 1.0, 1.0, -len / 2 - 0.03);
+      for (const t of [-1, 1]) wheel(b, s * 1.05, 0.5, t * 3.4, 0.5, 0.32);
+    }
+    return { geo: b.build(), len, wid, speed: rand(6.5, 8.5), horn: 'bus', type: 'bus' };
   },
   cng() {
     const b = new GeoBuilder(), len = 2.75, wid = 1.4, G = '#2c8c3c', D = '#1f5a2b';

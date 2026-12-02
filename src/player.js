@@ -30,6 +30,13 @@ export class Player {
     this.camPos = new THREE.Vector3(); this.camTarget = new THREE.Vector3();
   }
 
+  // change clothes: swap to another rigged character body
+  setBody(src) {
+    const rig = new Rig(src); if (!rig.ok) return false;
+    this.scene.remove(this.av.group); this.rig = rig; this.av = { group: rig.root }; this.scene.add(rig.root);
+    rig.root.visible = this.mode === 'walk';
+    return true;
+  }
   look(dx, dy) {
     this.yaw -= dx * 0.0022; this.pitch -= dy * 0.0022;
     this.pitch = Math.max(this.fp ? -1.4 : -1.2, Math.min(this.fp ? 1.4 : 0.45, this.pitch));

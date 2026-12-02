@@ -80,7 +80,8 @@ export function createCity(scene, renderer, map, opts = {}) {
   const out = { gates: map.crossings, tiles: new Map() };
   // opts.skip: [{x, z, r}] OSM buildings whose centre is here are replaced by hand-made landmarks
   // opts.tall: [{x0, z0, x1, z1, min, max}] business districts with high-rises (when OSM has no height)
-  const SKIP = opts.skip || [], TALL = opts.tall || [];
+  const SKIP = opts.skip || [], TALL = opts.tall || [], STYLED = opts.styled || [], BUSY = opts.busy || [];
+  const busyAt = (x, z) => BUSY.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1);
   // colliders for hand-made landmarks (not part of any tile)
   const stat = { polys: [], circles: [], polyGrid: new Map(), circleGrid: new Map() };
   const PC = 32, TS = map.TILE;
@@ -88,6 +89,13 @@ export function createCity(scene, renderer, map, opts = {}) {
   let ch, wire, pillarAt, cur;
   const wireAt = (x, z) => (ch.inside(x, z) ? wire : NOWIRE);
   const addCircle = (x, z, r, top = 99) => { if (ch.inside(x, z)) cur.circles.push({ x, z, r, top }); };
+  // parked vehicles share a few models per type: drawn as instances, not copied into the tile mesh
+  const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _y4 = new THREE.Vector3(0, 1, 0), _p4 = new THREE.Vector3(), _s4 = new THREE.Vector3(1, 1, 1);
+  const instance = (geo, x, y, z, yaw) => {
+    if (!ch.inside(x, z)) return;
+    if (!cur.inst.has(geo)) cur.inst.set(geo, []);
+    cur.inst.get(geo).push(_m4.compose(_p4.set(x, y, z), _q4.setFromAxisAngle(_y4, yaw), _s4).clone());
+  };
 
   // ---------- signs: generic + real names from OSM ----------
   const signs = T.GENERIC_SIGNS.slice();
@@ -183,10 +191,12 @@ export function createCity(scene, renderer, map, opts = {}) {
       const zt = TALL.find((z) => b.cx > z.x0 && b.cx < z.x1 && b.cz > z.z0 && b.cz < z.z1);
       if (zt) floors = Math.max(floors, zt.min + Math.floor(Math.pow(hash2(b.cz, b.cx + 9), 1.4) * (zt.max - zt.min)) + (nearMajor ? 2 : 0));
     }
+    const sty = b.n ? STYLED.find((q) => q.re.test(b.n)) : null;
+    if (sty) floors = sty.floors;
     const shed = floors === 1 && b.k !== 'mosque';
     const H = shed ? 3 : floors * FLOOR;
-    const variant = b.k === 'mosque' ? 0 : h < 0.14 ? 4 : Math.floor(hash2(b.cz, b.cx) * 4);
-    const color = b.k === 'mosque' ? '#f4f2ea' : variant === 4 ? '#ffffff' : shed ? pick(['#7d8a93', '#8a6b55', '#6f7b6a', '#9a8f80']) : PALETTE[Math.floor(hash2(b.cx + 1, b.cz) * PALETTE.length)];
+    const variant = sty ? 4 : b.k === 'mosque' ? 0 : h < 0.14 ? 4 : Math.floor(hash2(b.cz, b.cx) * 4);
+    const color = sty ? sty.color : b.k === 'mosque' ? '#f4f2ea' : variant === 4 ? '#ffffff' : shed ? pick(['#7d8a93', '#8a6b55', '#6f7b6a', '#9a8f80']) : PALETTE[Math.floor(hash2(b.cx + 1, b.cz) * PALETTE.length)];
     const dirt = hash2(b.cx * 3, b.cz), grime = 0.72 + 0.28 * hash2(b.cz, b.cx * 5);
     const fb = ch.b(b.cx, b.cz, shed ? 'plain' : 'f' + variant);
     const pl = ch.b(b.cx, b.cz, 'plain');
@@ -259,7 +269,7 @@ export function createCity(scene, renderer, map, opts = {}) {
     const railC = pick(['#e8e8e8', '#2e5e45', '#4a4a4a', '#6b4a2b']);
     let signDone = false;
     for (const w of walls) {
-      if (!w.front || b.k === 'mosque') continue;
+      if (!w.front || b.k === 'mosque' || sty) continue;
       const yaw = Math.atan2(-w.dz, w.dx);
       const shop = floors >= 2 && w.front.t !== 'footway' && (MAJOR.has(w.front.t) || hash2(w.mx, w.mz) < 0.55);
       if (shop) {
@@ -297,9 +307,43 @@ export function createCity(scene, renderer, map, opts = {}) {
       }
     }
     if (b.k === 'mosque') mosque(b, P, H);
+    if (sty) landmarkRoof(b, P, H, sty);
     addPoly(b, P, H);
   }
 
+  // named landmark buildings (Supreme Court, Old High Court, ...): domes and corner pavilions on the real footprint
+  function landmarkRoof(b, P, H, sty) {
+    const pl = ch.b(b.cx, b.cz, 'plain'), DC = sty.domeColor || '#f4f2ea', TRIM = sty.trim || '#e2d6b8';
+    // arcade of arches all round the ground floor
+    for (let i = 0; i < P.length; i++) {
+      const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % P.length], L = Math.hypot(x1 - x0, z1 - z0); if (L < 4) continue;
+      const dx = (x1 - x0) / L, dz = (z1 - z0) / L, nx = -dz, nz = dx, ry = Math.atan2(nx, nz), n = Math.floor(L / 4);
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) * (L / n), cx = x0 + dx * t + nx * 0.06, cz = z0 + dz * t + nz * 0.06;
+        pl.box(2.0, 2.6, 0.12, '#3d3a36', cx, 1.3, cz, 0, ry, 0);
+        pl.geom(unitCyl(12), '#3d3a36', cx, 2.6, cz, Math.PI / 2, ry, 0, 1.0, 0.12, 1.0, 'YXZ');
+        if (sty.floors > 1) for (let f = 1; f < sty.floors; f++) pl.box(1.4, 1.9, 0.12, '#4a5056', cx, f * FLOOR + 1.4, cz, 0, ry, 0);
+      }
+      pl.slab(x0 + dx * L / 2, FLOOR - 0.15, z0 + dz * L / 2, dx, dz, nx, nz, L, 0.5, 0.25, TRIM);
+    }
+    if (sty.dome) {
+      const r = Math.min(Math.sqrt(b.area) * sty.dome, 14);
+      pl.geom(unitCyl(28), DC, b.cx, H + 1.0 + r * 0.25, b.cz, 0, 0, 0, r * 1.05, r * 0.5 + 2, r * 1.05);   // drum
+      pl.geom(UNIT_HEMI, DC, b.cx, H + 2 + r * 0.5, b.cz, 0, 0, 0, r, r * 1.15, r);
+      pl.geom(unitCyl(8, 0.2), '#d4af37', b.cx, H + 2 + r * 1.65 + 1, b.cz, 0, 0, 0, 0.3, 2, 0.3);
+      addCircle(b.cx, b.cz, 0.1);
+    }
+    if (sty.corners) {
+      const xs = P.map((q) => q[0]), zs = P.map((q) => q[1]);
+      for (const [cx, cz] of [[Math.min(...xs), Math.min(...zs)], [Math.max(...xs), Math.min(...zs)], [Math.min(...xs), Math.max(...zs)], [Math.max(...xs), Math.max(...zs)]]) {
+        // nearest footprint corner to each bounding-box corner
+        let best = P[0], bd = 1e9; for (const q of P) { const d = Math.hypot(q[0] - cx, q[1] - cz); if (d < bd) { bd = d; best = q; } }
+        const ix = best[0] + (b.cx - best[0]) * 0.04, iz = best[1] + (b.cz - best[1]) * 0.04;
+        for (const a of [0.785, 2.356, 3.927, 5.498]) pl.box(0.3, 2.4, 0.3, TRIM, ix + Math.cos(a) * 1.3, H + 1.2 + 0.9, iz + Math.sin(a) * 1.3);
+        pl.geom(UNIT_HEMI, DC, ix, H + 3.3, iz, 0, 0, 0, 1.8, 1.8, 1.8);
+      }
+    }
+  }
   function mosque(b, P, H) {
     const pl = ch.b(b.cx, b.cz, 'plain'), G = '#2f8a52', W = '#f4f2ea';
     const r = Math.min(Math.sqrt(b.area) * 0.32, 7);
@@ -595,16 +639,34 @@ export function createCity(scene, renderer, map, opts = {}) {
         if (MAJOR.has(r.t) && rng() < 0.2) { const tx = p.x + n[0] * (off + side * 0.2) + (pts[i].x - pts[i - 1].x) * 0.3 / ((cum[i] - cum[i - 1]) || 1) * 10; const tz = p.z + n[1] * (off + side * 0.2); const nt = map.nearestRoad(tx, tz); if (!nt || nt.d > 0.5) tree(tx, tz, rand(0.7, 1)); }
       }
       // parked rickshaws / CNGs / cars on residential streets
-      if (!MAJOR.has(r.t) && r.w >= 4) for (let s = rand(5, 40); s < total - 5 && parked < 25; s += rand(35, 90)) {
+      const busyR = busyAt(pts[0].x, pts[0].z);
+      // rickshaw stands: a row of parked rickshaws just past the junctions of main roads (busy districts)
+      if (busyR && MAJOR.has(r.t) && r.w >= 7) for (const c of cutsFor(r, cum)) {
+        if (rng() < 0.45) continue;
+        const s0 = c + 9; if (s0 > total - 12) continue;
+        let i = 1; while (i < cum.length - 1 && cum[i] < s0) i++;
+        const n = N[i - 1], dirx = pts[i].x - pts[i - 1].x, dirz = pts[i].z - pts[i - 1].z, dl = Math.hypot(dirx, dirz) || 1;
+        const pool = parkedModels.rickshaw; if (pool.length < 6) pool.push(VEHICLES.rickshaw());
+        const cnt = randi(3, 6);
+        for (let k = 0; k < cnt; k++) {
+          const t = (s0 + k * 1.3 - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), p = lerpPt(pts[i - 1], pts[i], Math.min(1, t));
+          const m = pick(pool), o = r.w / 2 - m.wid / 2 - 0.3, x = p.x + n[0] * o, z = p.z + n[1] * o;
+          const yaw = Math.atan2(dirx / dl, dirz / dl) + 0.5;
+          instance(m.geo, x, 0.1, z, yaw);
+          if (ch.inside(x, z)) cur.circles.push({ x, z, r: m.wid / 2 + 0.2, top: 2, parked: true, len: m.len, yaw });
+        }
+        yield;
+      }
+      if (!MAJOR.has(r.t) && r.w >= 4) for (let s = rand(5, 40); s < total - 5 && parked < (busyR ? 45 : 25); s += busyR ? rand(14, 35) : rand(35, 90)) {
         let i = 1; while (i < cum.length - 1 && cum[i] < s) i++;
         const t = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), p = lerpPt(pts[i - 1], pts[i], t), n = N[i - 1];
         const type = rng() < 0.55 ? 'rickshaw' : rng() < 0.6 ? 'cng' : 'car';
         const pool = parkedModels[type]; if (pool.length < 6) pool.push(VEHICLES[type]());
         const m = pick(pool), o = -side * (r.w / 2 - m.wid / 2 - 0.15);
         const x = p.x + n[0] * o, z = p.z + n[1] * o, yaw = Math.atan2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z) + (rng() < 0.5 ? Math.PI : 0);
-        ch.b(x, z, 'veh').append(m.geo, x, 0, z, yaw);
+        instance(m.geo, x, 0, z, yaw);
         if (ch.inside(x, z)) cur.circles.push({ x, z, r: m.wid / 2 + 0.2, top: 2, parked: true, len: m.len, yaw });
-        parked++;
+        if (++parked % 3 === 0) yield;
       }
     }
   }
@@ -678,13 +740,14 @@ export function createCity(scene, renderer, map, opts = {}) {
     const pts = r.pts, cum = cumulative(pts), total = cum[cum.length - 1];
     const at = (s) => { let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const t = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1); const a = pts[i - 1], c = pts[i], L = Math.hypot(c.x - a.x, c.z - a.z) || 1; return { p: lerpPt(a, c, t), nx: (c.z - a.z) / L, nz: -(c.x - a.x) / L }; };
     if (MAJOR.has(r.t) && r.w >= 7) {
-      for (const [a, b] of keepRanges(total, cutsFor(r, cum), 8)) for (let s = a + rand(5, 30); s < b - 3 && vendors < 24; s += rand(35, 80)) {
+      const busy = busyAt(pts[0].x, pts[0].z), cap = busy ? 70 : 24;
+      for (const [a, b] of keepRanges(total, cutsFor(r, cum), 8)) for (let s = a + rand(5, 30); s < b - 3 && vendors < cap; s += busy ? rand(14, 35) : rand(35, 80)) {
         const { p, nx, nz } = at(s), side = rng() < 0.5 ? 1 : -1, off = side * (r.w / 2 + 1.75);
         const x = p.x + nx * off, z = p.z + nz * off;
         if (!ch.inside(x, z)) continue;
         const nr = map.nearestRoad(x, z); if (nr && nr.d < 0.5) continue;
         const type = pick(['tea', 'tea', 'fuchka', 'fruit']);
-        ch.b(x, z, 'veh').append(vendorGeo(type), x, 0.17, z, Math.atan2(-side * nx, -side * nz));
+        instance(vendorGeo(type), x, 0.17, z, Math.atan2(-side * nx, -side * nz));
         addCircle(x, z, 1.0); vendors++;
       }
     } else if (r.w >= 3.5) {
@@ -881,7 +944,7 @@ export function createCity(scene, renderer, map, opts = {}) {
     const rect = { x0: i * TS, x1: (i + 1) * TS, z0: j * TS, z1: (j + 1) * TS };
     seed(i * 7919 + j * 104729 + 17);
     ch = new Chunks(rect); wire = []; pillarAt = new Map();
-    cur = { i, j, polys: [], circles: [], polyGrid: new Map(), group: new THREE.Group() };
+    cur = { i, j, polys: [], circles: [], polyGrid: new Map(), group: new THREE.Group(), inst: new Map() };
     const content = map.tileContent(i, j);
     const roads = [...content.roads];
     cur.step = 'prep';
@@ -904,6 +967,11 @@ export function createCity(scene, renderer, map, opts = {}) {
       const mesh = new THREE.Mesh(b.build(), mats[b.kind]);
       mesh.castShadow = !!cast[b.kind]; mesh.receiveShadow = true; cur.group.add(mesh);
       yield;
+    }
+    for (const [geo, list] of cur.inst) {
+      const im = new THREE.InstancedMesh(geo, mats.veh, list.length);
+      list.forEach((m, k) => im.setMatrixAt(k, m)); im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); im.userData.shared = true;
+      cur.group.add(im);
     }
     if (wire.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)); cur.group.add(new THREE.LineSegments(g, wireMat)); }
     const sl = sleeperMesh(); if (sl) cur.group.add(sl);
@@ -931,7 +999,7 @@ export function createCity(scene, renderer, map, opts = {}) {
       const d = Math.hypot((t.i + 0.5) * TS - px, (t.j + 0.5) * TS - pz);
       if (d < DROP_R) continue;
       scene.remove(t.group);
-      t.group.traverse((o) => { if (o.geometry && o.geometry !== SLEEPER_GEO) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
+      t.group.traverse((o) => { if (o.geometry && o.geometry !== SLEEPER_GEO && !o.userData.shared) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
       for (const c of map.crossings) if (c.booms.length && c.booms[0].parent === t.group) c.booms = [];
       out.tiles.delete(k);
     }

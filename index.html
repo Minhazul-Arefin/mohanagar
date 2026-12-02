@@ -39,6 +39,7 @@
   #bigmap .row { display: flex; gap: 6px; margin-top: 6px; }
   #mission { position: fixed; left: 14px; top: 92px; max-width: 360px; display: none; padding: 9px 12px; border-radius: 8px; background: rgba(15,18,22,.78); color: #fff; font-size: 14px; line-height: 1.45; pointer-events: none; border-left: 3px solid #ffcc33; }
   #toast { position: fixed; left: 50%; top: 28%; transform: translateX(-50%); display: none; max-width: 460px; padding: 12px 18px; border-radius: 10px; background: rgba(15,18,22,.86); color: #fff; font-size: 16px; line-height: 1.5; text-align: center; pointer-events: none; }
+  #shop { position: fixed; right: 18px; top: 236px; max-width: 320px; display: none; padding: 10px 14px; border-radius: 8px; background: rgba(15,18,22,.85); color: #fff; font-size: 14px; line-height: 1.6; pointer-events: none; border-left: 3px solid #e91e63; }
   #money { position: fixed; right: 18px; top: 202px; color: #9cff9c; font: 700 20px 'Hind Siliguri', sans-serif; text-shadow: 0 1px 3px #000; pointer-events: none; }
   #mute { position: fixed; left: 14px; bottom: 12px; color: #fff; text-shadow: 0 1px 3px #000; }
 </style>
@@ -57,7 +58,7 @@
       <div>Mouse to look &nbsp; <kbd>M</kbd> map &amp; GPS &nbsp; <kbd>N</kbd> mute &nbsp; <kbd>Esc</kbd> free the mouse</div>
       <div><kbd>F</kbd> drive any vehicle &nbsp; <kbd>G</kbd> ride bus / CNG / rickshaw &nbsp; <kbd>V</kbd> 1st / 3rd person</div>
       <div><kbd>T</kbd> day / evening / night &nbsp; <kbd>Q</kbd> low quality (faster)</div>
-      <div><kbd>E</kbd> start a mission at a yellow beacon &nbsp; <kbd>Backspace</kbd> give up</div>
+      <div><kbd>E</kbd> start a mission (yellow beacon) or enter a shop (pink / blue / red doorway) &nbsp; <kbd>Backspace</kbd> give up</div>
       <div style="opacity:.7;font-size:13px;margin-top:8px">Real streets &amp; 230,000 buildings from OpenStreetMap, from the Airport to Sadarghat. You start by the Khilgaon Flyover. Press <b>M</b> to pick a destination — a purple GPS route guides you there, or take a taxi.</div>
       <div class="go">Click to start</div>
     </div>
@@ -70,6 +71,7 @@
   <div id="mission"></div>
   <div id="toast"></div>
   <div id="money"></div>
+  <div id="shop"></div>
   <div id="gps"><span class="arrow">▲</span><span class="txt"></span></div>
   <div id="bigmap"><canvas></canvas><div class="side"><div class="hdr"><b>Dhaka map</b><button class="close">✕ Close (M)</button></div>
     <div class="help">Click the map to set a route · drag to move · scroll to zoom · or pick a place:</div><div class="places"></div></div></div>

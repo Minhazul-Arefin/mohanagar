@@ -19,6 +19,7 @@ import { Nav, BigMap } from './nav.js';
 import { makeSectors, sectorAt } from './sectors.js';
 import { sector1Plan, createSector1 } from './sector1.js';
 import { Missions } from './missions.js';
+import { Shops } from './shops.js';
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -127,7 +128,9 @@ for (const f of ['tony', 'jack']) { try { assets.jack = (await new GLTFLoader().
 // pedestrians: rigged character pack (animated in code)
 await status('Loading people…');
 const PEOPLE = ["47_female", "48_female", "49_female", "50_female", "51_female", "52_female", "53_female", "54_female", "55_female", "57_female", "male_46", "male_47", "male_48", "male_49", "male_50", "male_51", "male_52", "male_53", "male_54", "male_55", "male_57"];
-const peopleTemplates = (await Promise.all(PEOPLE.map((n) => new GLTFLoader().loadAsync(`assets/models/people/${n}.glb`).then((g) => g.scene).catch(() => null)))).filter(Boolean);
+const bodies = {}; // name -> rigged character (also the outfits sold in the clothes shop)
+await Promise.all(PEOPLE.map((n) => new GLTFLoader().loadAsync(`assets/models/people/${n}.glb`).then((g) => { bodies[n] = g.scene; }).catch(() => null)));
+const peopleTemplates = PEOPLE.map((n) => bodies[n]).filter(Boolean);
 const traffic = new Traffic(scene, map, sound, { assets });
 await status('Launching boats at Sadarghat…');
 const landmarks = createLandmarks(scene, map, city);
@@ -264,7 +267,19 @@ const missions = new Missions(scene, map, nav, {
   toast: (h, sec) => { $('toast').innerHTML = h; $('toast').style.display = 'block'; toastT = sec; },
   money: (m) => { $('money').textContent = m ? '৳ ' + m.toLocaleString('en-IN') : ''; },
 });
-addEventListener('keydown', (e) => { if (started && !bigmap.open && !e.repeat && (e.code === 'KeyE' || e.code === 'Backspace')) missions.key(e.code, player); });
+const shops = new Shops(scene, map, {
+  player, traffic, missions, bodies: { ...bodies, tony: assets.jack },
+  ui: {
+    shop: (h) => { const el = $('shop'); if (el.innerHTML !== h) el.innerHTML = h; el.style.display = h ? 'block' : 'none'; },
+    toast: (h, sec) => { $('toast').innerHTML = h; $('toast').style.display = 'block'; toastT = sec; },
+    money: (m) => { $('money').textContent = m ? '৳ ' + m.toLocaleString('en-IN') : ''; },
+  },
+});
+addEventListener('keydown', (e) => {
+  if (!started || bigmap.open || e.repeat) return;
+  if (shops.key(e.code)) return;
+  if (e.code === 'KeyE' || e.code === 'Backspace') missions.key(e.code, player);
+});
 bigmap = new BigMap($('bigmap'), map, city, nav, {
   sectors,
   onTaxi: taxi,
@@ -328,12 +343,13 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);
   step(dt);
-  player.update(dt, started && !bigmap.open && !travelling);
+  player.update(dt, started && !bigmap.open && !travelling && !shops.open);
   city.stream(player.pos.x, player.pos.z, low ? 3 : 5);
   sound.setListener(player.pos.x, player.pos.z, -Math.sin(player.yaw), -Math.cos(player.yaw));
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);
   minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels, dt, nav);
   missions.update(dt, t, player);
+  shops.update(t);
   sector1.update(player.pos.x, player.pos.z);
   if (toastT > 0 && (toastT -= dt) <= 0) $('toast').style.display = 'none';
   const g = nav.update(dt, player.pos.x, player.pos.z), gps = $('gps');
@@ -349,6 +365,8 @@ function frame() {
   if ((hudT -= dt) <= 0) {
     hudT = 0.3;
     const sec = sectorAt(sectors, player.pos.x, player.pos.z);
+    // Sector 1 is the polished, crowded one: more traffic and people there
+    { const busy = sec && sec.n === 1; traffic.count = (low ? 90 : 150) + (busy && !low ? 40 : 0); people.count = (low ? 60 : 110) + (busy && !low ? 40 : 0); }
     $('where').textContent = (sec ? `Sector ${sec.n} · ` : '') + '📍 ' + whereAmI(player.pos.x, player.pos.z, player.pos.y) + (train.active ? ' · 🚆 train coming' : '');
     const h = player.hint(); $('action').textContent = h; $('action').style.display = h ? 'block' : 'none';
   }
@@ -356,4 +374,4 @@ function frame() {
   else { grade.uniforms.uTime.value = t % 100; composer.render(dt); }
 }
 frame();
-window.__game = { missions, sector1, scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };
+window.__game = { shops, missions, sector1, scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };

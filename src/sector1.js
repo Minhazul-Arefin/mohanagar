@@ -24,6 +24,14 @@ export function sector1Plan(map) {
   return {
     skip: [SITE.baitul, SITE.stadium, SITE.kamalapur, SITE.minar, SITE.curzon].map((s) => ({ x: s.x, z: s.z, r: 6 })),
     tall: [{ x0: a.x, z0: a.z, x1: b.x, z1: b.z, min: 10, max: 24 }],
+    busy: [(() => { const p = map.toXZ(23.765, 90.385), q = map.toXZ(23.725, 90.430); return { x0: p.x, z0: p.z, x1: q.x, z1: q.z }; })()],
+    styled: [
+      { re: /^Supreme Court Main Building$/, color: '#f3f1ea', floors: 3, dome: 0.11 },
+      { re: /^Old High Court Building$/, color: '#efe9da', floors: 2, dome: 0.12, corners: true },
+      { re: /^Bangabhaban$/, color: '#f6f5f0', floors: 3, dome: 0.1, corners: true },
+      { re: /^Supreme Court (Annex|Bar Association)/, color: '#ece8de', floors: 4 },
+      { re: /^National Press Club$/, color: '#e9e3d3', floors: 3 },
+    ],
   };
 }
 

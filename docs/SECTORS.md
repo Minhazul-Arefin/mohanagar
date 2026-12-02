@@ -43,4 +43,11 @@ Definitions live in `src/sectors.js`.
   and the great Ramna Batamul banyan by the lake with its stage.
 - **Markets**: Shahbag flower stalls (buckets of roses and marigolds, garlands) and a Taltola vegetable bazaar.
 - **Roads**: tree-lined medians on dual carriageways (no trees under flyovers).
-- **Still to do**: fix anything found in the in-game check.
+- **Court & state buildings**: Supreme Court, Old High Court and Bangabhaban styled on their real OSM footprints (white,
+  arcades, domes, corner pavilions).
+- **Busy streets**: inside Sector 1 more vendors, parked rickshaws, rickshaw stands at junctions, +40 vehicles and
+  +40 pedestrians, red BRTC double-decker buses. Parked vehicles and vendors are instanced (faster loading).
+- **Shops** (`src/shops.js`, press **E** at the glowing doorway, pay with mission money):
+  Jamdani Fashion House (outfits, near Baitul Mukarram market), Motijheel Motors (rickshaw → bus, parked outside for you,
+  at Kakrail), Shikari Arms (Topkhana Road; items wait for the combat update).
+- **Still to do**: combat (use the weapons), fix anything found in the in-game check.
