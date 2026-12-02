@@ -29,9 +29,13 @@ export class CityMap {
     this.tileList = d.tiles || [];
     this.nodes = d.nodes.map(([x, z]) => ({ x, z, y: 0, use: 0 }));
     this.roads = d.roads.filter((r) => !(r.b && (r.t === 'footway' || r.t === 'pedestrian')));
+    // Dhaka's back lanes are narrower than the generic OSM defaults
+    const NARROW = { residential: [5.5, 4.6], living_street: [4.2, 3.6], service: [4, 3.4], unclassified: [6, 5.2] };
+    for (const r of this.roads) { const n = NARROW[r.t]; if (n && r.w === n[0]) r.w = n[1]; }
     for (const r of this.roads) { r.elev = !!r.b && ELEV.has(r.t); for (const i of r.nd) this.nodes[i].use++; }
     this.computeHeights();
     for (const r of this.roads) r.pts = r.nd.map((i) => this.nodes[i]);
+    this.snapFlyovers();
     this.rails = (d.rails || []).map((r) => ({ k: r.k || 'rail', svc: r.svc, elev: !!r.b && r.k !== 'rail', n: r.n, pts: r.nd.map((i) => this.nodes[i]) }));
     this.aero = (d.aero || []).map((a) => ({ ...a, pts: a.nd.map((i) => this.nodes[i]) }));
     this.drive = this.graph((r) => DRIVE.has(r.t));
@@ -42,6 +46,56 @@ export class CityMap {
     this.buildTileIndex();
   }
 
+  // OSM often draws a flyover a few metres beside the road it actually stands over. Move elevated sections
+  // onto the road below (between the two carriageways of a divided road), fading in with height so the
+  // ramps still meet the ground where they should.
+  snapFlyovers() {
+    const C = 40, grid = new Map();
+    for (const r of this.roads) {
+      if (r.elev || !MAJOR.has(r.t)) continue;
+      for (let i = 1; i < r.pts.length; i++) {
+        const a = r.pts[i - 1], b = r.pts[i], seg = { a, b, r };
+        for (let x = Math.floor(Math.min(a.x, b.x) / C); x <= Math.floor(Math.max(a.x, b.x) / C); x++)
+          for (let z = Math.floor(Math.min(a.z, b.z) / C); z <= Math.floor(Math.max(a.z, b.z) / C); z++) { const k = x * 100000 + z; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(seg); }
+      }
+    }
+    const shift = new Map(); // node -> [sx, sz, n]
+    for (const r of this.roads) {
+      if (!r.elev) continue;
+      const P = r.pts, raw = [];
+      for (let k = 0; k < P.length; k++) {
+        const p = P[k], A = P[Math.max(0, k - 1)], B = P[Math.min(P.length - 1, k + 1)];
+        const L = Math.hypot(B.x - A.x, B.z - A.z); if (L < 0.5 || p.y < 0.3) { raw.push(null); continue; }
+        const dx = (B.x - A.x) / L, dz = (B.z - A.z) / L, nx = -dz, nz = dx;
+        let left = null, right = null;
+        const ci = Math.floor(p.x / C), cj = Math.floor(p.z / C);
+        const cand = new Set(); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s of grid.get((ci + i) * 100000 + cj + j) || []) cand.add(s);
+        for (const s of cand) {
+          const sx = s.b.x - s.a.x, sz = s.b.z - s.a.z, sl = Math.hypot(sx, sz) || 1;
+          if (Math.abs((sx * dx + sz * dz) / sl) < 0.8) continue;          // must run alongside
+          const t = ((p.x - s.a.x) * sx + (p.z - s.a.z) * sz) / (sl * sl); if (t < -0.1 || t > 1.1) continue;
+          const qx = s.a.x + sx * t, qz = s.a.z + sz * t, off = (qx - p.x) * nx + (qz - p.z) * nz;
+          if (Math.abs(off) > 30) continue;
+          if (off >= 0 && (right === null || off < right)) right = off;
+          if (off < 0 && (left === null || off > left)) left = off;
+        }
+        let o = null;
+        if (left !== null && right !== null && right - left < 40) o = (left + right) / 2;
+        else if (left !== null || right !== null) o = Math.abs(left ?? 1e9) < Math.abs(right ?? 1e9) ? left : right;
+        raw.push(o === null ? null : [nx * o, nz * o]);
+      }
+      // smooth along the road so the deck stays straight
+      for (let k = 0; k < P.length; k++) {
+        let sx = 0, sz = 0, n = 0;
+        for (let q = Math.max(0, k - 4); q <= Math.min(P.length - 1, k + 4); q++) if (raw[q]) { sx += raw[q][0]; sz += raw[q][1]; n++; }
+        if (!n) continue;
+        const f = Math.min(1, Math.max(0, (P[k].y - 0.3) / 5)), e = shift.get(P[k]) || [0, 0, 0];
+        e[0] += (sx / n) * f; e[1] += (sz / n) * f; e[2]++; shift.set(P[k], e);
+      }
+    }
+    for (const [p, [sx, sz, n]] of shift) { p.x += sx / n; p.z += sz / n; }
+    this.flyShift = shift.size;
+  }
   computeHeights() {
     const H = (r) => (r.t === 'construction' || r.t.startsWith('motorway') ? 15 : r.l >= 2 ? 13 : 7.5);
     const hmax = new Map(), ground = new Set(), adj = new Map();
@@ -147,14 +201,14 @@ export class CityMap {
         tried++;
         const dx = (b.x - a.x) / L, dz = (b.z - a.z) / L, rx = -dz, rz = dx, mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
         let best = null;
-        for (const s of this.segsNear(mx + rx * (r.w / 2 + 2), mz + rz * (r.w / 2 + 2))) {
+        for (const s of new Set([...this.segsNear(mx + rx * (r.w / 2 + 2), mz + rz * (r.w / 2 + 2)), ...this.segsNear(mx + rx * (r.w / 2 + 9), mz + rz * (r.w / 2 + 9))])) {
           if (s.r === r || !s.r.o || s.r.elev) continue;
           const sl = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1;
           if (((s.bx - s.ax) * dx + (s.bz - s.az) * dz) / sl > -0.9) continue; // must run the other way
           const [d] = CityMap.proj(s, mx, mz), side = (((s.ax + s.bx) / 2 - mx) * rx + ((s.az + s.bz) / 2 - mz) * rz);
           if (side <= 0) continue;
           const gap = d - r.w / 2 - s.w / 2;
-          if (gap < 6 && (best === null || gap < best)) best = gap;
+          if (gap < 12 && (best === null || gap < best)) best = gap;
         }
         if (best !== null) gaps.push(best);
       }

@@ -112,9 +112,31 @@ export function createCity(scene, renderer, map, opts = {}) {
     let A = 0;
     for (let i = 0; i < p.length; i++) { const [x0, z0] = p[i], [x1, z1] = p[(i + 1) % p.length]; A += x0 * z1 - x1 * z0; }
     if (A > 0) p.reverse();
+    const area0 = Math.abs(A) / 2;
+    // keep walls off the carriageway, the footpath of main roads, and out from under flyover decks
+    for (const v of p) {
+      for (let it = 0; it < 2; it++) {
+        const nr = map.nearestRoad(v[0], v[1]); if (!nr) break;
+        const sg = nr.seg, w = sg.w, dc = nr.d + w / 2, margin = w / 2 + (MAJOR.has(sg.r.t) && w >= 7 ? 2.6 : 0.25);
+        if (dc >= margin) break;
+        const sx = sg.bx - sg.ax, sz = sg.bz - sg.az, L2 = sx * sx + sz * sz || 1, t = Math.max(0, Math.min(1, ((v[0] - sg.ax) * sx + (v[1] - sg.az) * sz) / L2));
+        let ox = v[0] - (sg.ax + sx * t), oz = v[1] - (sg.az + sz * t); const ol = Math.hypot(ox, oz);
+        if (ol < 0.05) break; ox /= ol; oz /= ol;
+        v[0] += ox * (margin - dc); v[1] += oz * (margin - dc);
+      }
+      for (const sg of map.segsNear(v[0], v[1])) {
+        if (!sg.r.elev || Math.max(sg.ay, sg.by) < 4) continue;
+        const sx = sg.bx - sg.ax, sz = sg.bz - sg.az, L2 = sx * sx + sz * sz || 1, t = Math.max(0, Math.min(1, ((v[0] - sg.ax) * sx + (v[1] - sg.az) * sz) / L2));
+        let ox = v[0] - (sg.ax + sx * t), oz = v[1] - (sg.az + sz * t); const ol = Math.hypot(ox, oz), m = sg.w / 2 + 1.2;
+        if (ol >= m || ol < 0.05) continue;
+        v[0] += (ox / ol) * (m - ol); v[1] += (oz / ol) * (m - ol);
+      }
+    }
+    A = 0; for (let i = 0; i < p.length; i++) { const [x0, z0] = p[i], [x1, z1] = p[(i + 1) % p.length]; A += x0 * z1 - x1 * z0; }
+    if (A > 0 || Math.abs(A) / 2 < area0 * 0.45) return null; // squashed flat by the road: drop it
     const cx = p.reduce((s, q) => s + q[0], 0) / p.length, cz = p.reduce((s, q) => s + q[1], 0) / p.length;
     return { ...b, pts: p, area: Math.abs(A) / 2, cx, cz };
-  });
+  }).filter(Boolean);
   const attachSigns = (bld) => {
     for (const [poi, k] of poiSign) {
       if (!ch.inside(poi.x, poi.z)) continue;
