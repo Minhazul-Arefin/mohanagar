@@ -16,6 +16,7 @@ import { Minimap } from './minimap.js';
 import { Player } from './player.js';
 import { createLandmarks } from './landmarks.js';
 import { Nav, BigMap } from './nav.js';
+import { makeSectors, sectorAt } from './sectors.js';
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -118,11 +119,15 @@ for (const [name, files] of [['cng', ['cng_hd', 'cng']], ['rickshaw', ['rickshaw
   } catch (e) { console.warn('model missing, using built-in', name, e); }
 }
 // player body (Mixamo-rigged character, animated in code)
-try { assets.jack = (await new GLTFLoader().loadAsync('assets/models/jack.glb')).scene; } catch (e) { console.warn('player model missing', e); }
+for (const f of ['tony', 'jack']) { try { assets.jack = (await new GLTFLoader().loadAsync(`assets/models/${f}.glb`)).scene; break; } catch { /* next */ } }
+// pedestrians: rigged character pack (animated in code)
+await status('Loading people…');
+const PEOPLE = ["47_female", "48_female", "49_female", "50_female", "51_female", "52_female", "53_female", "54_female", "55_female", "57_female", "male_46", "male_47", "male_48", "male_49", "male_50", "male_51", "male_52", "male_53", "male_54", "male_55", "male_56", "male_57"];
+const peopleTemplates = (await Promise.all(PEOPLE.map((n) => new GLTFLoader().loadAsync(`assets/models/people/${n}.glb`).then((g) => g.scene).catch(() => null)))).filter(Boolean);
 const traffic = new Traffic(scene, map, sound, { assets });
 await status('Launching boats at Sadarghat…');
 const landmarks = createLandmarks(scene, map, city);
-const people = new People(scene, map, { count: 110 });
+const people = new People(scene, map, { count: 110, templates: peopleTemplates });
 const minimap = new Minimap($('minimap'), map, city);
 const labels = map.pois.filter((p) => /marketplace|place_of_worship|school|college|park|playground|police|hospital|community_centre|bus_station/.test(p.a || ''));
 labels.push({ n: 'Khilgaon Flyover', ...flyoverMid() });
@@ -232,6 +237,7 @@ addEventListener('keyup', (e) => (keys[e.code] = false));
 
 // ---------- navigation: GPS route + full map + taxi ----------
 const nav = new Nav(map);
+const sectors = makeSectors(map);
 let travelling = false;
 async function taxi(x, z, name) {
   if (travelling) return;
@@ -247,6 +253,7 @@ async function taxi(x, z, name) {
   if (Math.hypot(nav.dest?.x - x, nav.dest?.z - z) < 1) nav.setDestination(name, x, z, tx, tz);
 }
 bigmap = new BigMap($('bigmap'), map, city, nav, {
+  sectors,
   onTaxi: taxi,
   getPlayer: () => ({ x: player.pos.x, z: player.pos.z, yaw: player.yaw }),
 });
@@ -325,7 +332,8 @@ function frame() {
   if (bigmap.open && (hudT <= 0.05)) bigmap.draw();
   if ((hudT -= dt) <= 0) {
     hudT = 0.3;
-    $('where').textContent = '📍 ' + whereAmI(player.pos.x, player.pos.z, player.pos.y) + (train.active ? ' · 🚆 train coming' : '');
+    const sec = sectorAt(sectors, player.pos.x, player.pos.z);
+    $('where').textContent = (sec ? `Sector ${sec.n} · ` : '') + '📍 ' + whereAmI(player.pos.x, player.pos.z, player.pos.y) + (train.active ? ' · 🚆 train coming' : '');
     const h = player.hint(); $('action').textContent = h; $('action').style.display = h ? 'block' : 'none';
   }
   if (low) renderer.render(scene, camera);

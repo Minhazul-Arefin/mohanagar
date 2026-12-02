@@ -224,9 +224,23 @@ export class BigMap {
     for (const r of map.rails) { c.beginPath(); r.pts.forEach((q, i) => (i ? c.lineTo(q.x, q.z) : c.moveTo(q.x, q.z))); c.stroke(); }
     c.setLineDash([]);
     this.nav.drawRoute(c, 5 * px);
+    // sector grid
+    if (this.sectors) {
+      c.lineWidth = 3 * px; c.strokeStyle = 'rgba(29,53,87,0.55)'; c.setLineDash([12 * px, 8 * px]);
+      for (const s of this.sectors) c.strokeRect(s.x0, s.z0, s.x1 - s.x0, s.z1 - s.z0);
+      c.setLineDash([]);
+    }
     // landmarks + destination
     c.setTransform(1, 0, 0, 1, 0, 0);
     const scr = (x, z) => [(x - this.cx) * S + W / 2, (z - this.cz) * S + H / 2];
+    if (this.sectors) {
+      c.textAlign = 'center';
+      for (const s of this.sectors) {
+        const [sx, sy] = scr(s.cx, s.cz);
+        c.font = '800 34px system-ui, sans-serif'; c.fillStyle = 'rgba(29,53,87,0.35)'; c.fillText(String(s.n), sx, sy);
+        if (S < 0.2) { c.font = '700 13px system-ui, sans-serif'; c.fillStyle = 'rgba(29,53,87,0.6)'; c.fillText(s.name, sx, sy + 20); }
+      }
+    }
     c.font = '600 13px system-ui, sans-serif'; c.textAlign = 'center';
     for (const l of this.nav.landmarks) {
       const [sx, sy] = scr(l.x, l.z); if (sx < -50 || sy < -50 || sx > W + 50 || sy > H + 50) continue;

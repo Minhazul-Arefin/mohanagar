@@ -4,6 +4,8 @@ import { GeoBuilder } from './geo.js';
 import { outfit, personUpper, legGeo, armGeo } from './models.js';
 import { rng, rand, pick } from './util.js';
 import { MAJOR } from './map.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { Rig } from './rig.js';
 
 export const PMAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
 const KINDS = [['man', 0.36], ['man_lungi', 0.2], ['woman', 0.3], ['kid', 0.08], ['panjabi', 0.06]];
@@ -30,6 +32,7 @@ export class People {
   constructor(scene, map, opts = {}) {
     this.scene = scene; this.map = map; this.list = [];
     this.count = opts.count ?? 90; this.R = opts.radius ?? 140; this.o = {};
+    this.templates = opts.templates || []; this.frame = 0;
   }
   offsetFor(e) {
     if (e.r.t === 'footway' || e.r.t === 'pedestrian') return { off: rand(-0.5, 0.5), y: 0.05 };
@@ -45,7 +48,11 @@ export class People {
       const o = this.map.sample(e, s, dir, this.o);
       const d = Math.hypot(o.x - px, o.z - pz);
       if (d < minR || d > maxR) continue;
-      const p = makePerson();
+      let p;
+      if (this.templates.length) { // rigged character from the model pack
+        const rig = new Rig(cloneSkinned(pick(this.templates)));
+        p = rig.ok ? { group: rig.root, rig, kind: 'npc' } : makePerson();
+      } else p = makePerson();
       const { off, y } = this.offsetFor(e);
       const n = { ...p, e, dir, s, side, off, y, speed: p.kind === 'kid' ? rand(1.3, 1.7) : rand(1.0, 1.45), phase: rng() * 6, wait: 0, x: 0, z: 0 };
       this.track(n); n.x = n.tx; n.z = n.tz; n.group.position.set(n.x, y, n.z);
@@ -94,8 +101,14 @@ export class People {
     }
     for (let k = 0; k < 3 && L.length < this.count; k++) this.spawn(player.x, player.z, L.length < this.count * 0.6 ? 6 : this.R * 0.6, this.R);
     const closed = gates.filter((g) => g.closed);
+    this.frame++;
     for (const n of L) {
-      const still = () => { n.legL.rotation.x *= 0.8; n.legR.rotation.x *= 0.8; n.armL.rotation.x *= 0.8; n.armR.rotation.x *= 0.8; };
+      // nearby people animate every frame, far ones every 3rd frame
+      const near = Math.abs(n.x - player.x) + Math.abs(n.z - player.z) < 45, animate = near || (this.frame + (n.phase * 10 | 0)) % 4 === 0;
+      const still = () => {
+        if (n.rig) { n.amp = (n.amp || 0) * 0.85; if (animate) n.rig.pose(n.phase, n.amp, t + n.phase, false); return; }
+        n.legL.rotation.x *= 0.8; n.legR.rotation.x *= 0.8; n.armL.rotation.x *= 0.8; n.armR.rotation.x *= 0.8;
+      };
       if (n.wait > 0) { n.wait -= dt; still(); continue; }
       // stop for player and closed rail gates
       const px = player.x - n.x, pz = player.z - n.z;
@@ -119,10 +132,16 @@ export class People {
         let diff = want - n.group.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         n.group.rotation.y += diff * Math.min(1, dt * 8);
       }
-      n.phase += dt * n.speed * 4.4;
-      const sw = Math.sin(n.phase);
-      n.legL.rotation.x = sw * 0.5; n.legR.rotation.x = -sw * 0.5;
-      n.armL.rotation.x = -sw * 0.4; n.armR.rotation.x = sw * 0.4;
+      if (n.rig) {
+        n.phase += dt * n.speed * 3.4;
+        n.amp = (n.amp || 0) + (0.5 - (n.amp || 0)) * Math.min(1, dt * 6);
+        if (animate) n.rig.pose(n.phase, n.amp, t + n.phase, false);
+      } else {
+        n.phase += dt * n.speed * 4.4;
+        const sw = Math.sin(n.phase);
+        n.legL.rotation.x = sw * 0.5; n.legR.rotation.x = -sw * 0.5;
+        n.armL.rotation.x = -sw * 0.4; n.armR.rotation.x = sw * 0.4;
+      }
       // footpath height only when actually on it
       const nr = this.map.nearestRoad(n.x, n.z);
       const y = nr && MAJOR.has(nr.seg.r.t) && nr.seg.r.w >= 7 && nr.d > 0.05 && nr.d < 2.4 ? 0.17 : nr && nr.d < 0 ? 0.07 : 0.02;

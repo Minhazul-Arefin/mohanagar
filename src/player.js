@@ -2,6 +2,7 @@
 // or ride along as a passenger (G).
 import * as THREE from 'three';
 import { makePerson } from './people.js';
+import { Rig } from './rig.js';
 
 // per vehicle type: top speed (m/s), acceleration, steering, camera distance, camera height
 const DRIVE = {
@@ -11,40 +12,6 @@ const DRIVE = {
   rickshaw: { max: 7.5, acc: 1.6, turn: 1.6, cam: 6, h: 2.0 },
   bike: { max: 24, acc: 6.5, turn: 2.3, cam: 5, h: 1.5 },
 };
-// Procedural animation for a Mixamo-rigged body (axes measured from the rig; see tools/blender/character.py)
-class Rig {
-  constructor(src) {
-    this.root = new THREE.Group();
-    const m = src; m.rotation.x = Math.PI / 2; // the export lies on its back: stand it up
-    this.root.add(m);
-    m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
-    const find = (n) => { let r = null; m.traverse((o) => { if (!r && o.isBone && o.name.endsWith(n)) r = o; }); return r; };
-    this.b = {};
-    for (const n of ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'Spine', 'Spine1', 'Neck', 'Head', 'LeftFoot', 'RightFoot']) {
-      const b = find(n); if (b) this.b[n] = { b, rest: b.quaternion.clone() };
-    }
-    this.ok = !!(this.b.LeftUpLeg && this.b.LeftArm);
-  }
-  set(n, x = 0, z = 0, pre = 0) { // rest * Rx(pre) * Rx(x) * Rz(z)
-    const e = this.b[n]; if (!e) return;
-    e.b.quaternion.copy(e.rest); if (pre) e.b.rotateX(pre); if (x) e.b.rotateX(x); if (z) e.b.rotateZ(z);
-  }
-  // phase: walk cycle angle, amp: 0 idle .. 1 sprint, t: time, air: jumping
-  pose(phase, amp, t, air) {
-    const s = Math.sin(phase), c = Math.cos(phase), a = amp;
-    const hip = air ? 0.5 : 0.6 * a, knee = air ? -0.9 : 0;
-    this.set('LeftUpLeg', s * hip + (air ? 0.3 : 0)); this.set('RightUpLeg', -s * hip + (air ? 0.1 : 0));
-    this.set('LeftLeg', knee || -(0.06 + a * 1.0 * Math.max(0, c))); this.set('RightLeg', knee || -(0.06 + a * 1.0 * Math.max(0, -c)));
-    this.set('LeftFoot', a * 0.25 * Math.max(0, -c)); this.set('RightFoot', a * 0.25 * Math.max(0, c));
-    const down = 1.38 - a * 0.12, swing = 0.55 * a + 0.03, breathe = Math.sin(t * 1.6) * 0.025 * (1 - a);
-    this.set('LeftArm', down + breathe, -s * swing, 0); this.set('RightArm', down + breathe, -s * swing, 0);
-    this.set('LeftForeArm', 0, 0.22 + a * 0.55); this.set('RightForeArm', 0, -(0.22 + a * 0.55));
-    this.set('Spine', 0.04 + a * 0.12 + Math.sin(phase * 2) * 0.02 * a);
-    this.set('Spine1', breathe * 0.6);
-    this.set('Head', -0.04 - a * 0.08, Math.sin(t * 0.37) * 0.06 * (1 - a));
-  }
-}
-
 const NAME = { car: 'car', bus: 'bus', cng: 'CNG', rickshaw: 'rickshaw', bike: 'motorbike' };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 

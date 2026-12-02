@@ -8,10 +8,21 @@ a = sys.argv[sys.argv.index('--') + 1:]
 src, dst = a[0], a[1]
 opt = {a[i][2:]: a[i + 1] for i in range(2, len(a) - 1, 2)}
 target = float(opt.get('height', 1.72))
+texdir = opt.get('tex')  # folder with <material name>.png for models whose textures didn't import
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.fbx(filepath=src, automatic_bone_orientation=False)
 arm = next(o for o in bpy.context.scene.objects if o.type == 'ARMATURE')
+if texdir:
+    import os
+    for m in bpy.data.materials:
+        png = os.path.join(texdir, m.name + '.png')
+        if not m.use_nodes or not os.path.exists(png): continue
+        nt = m.node_tree; bsdf = nt.nodes.get('Principled BSDF')
+        if not bsdf: continue
+        t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(png)
+        nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+        bsdf.inputs['Roughness'].default_value = 0.8; bsdf.inputs['Metallic'].default_value = 0.0
 meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
 
 def height():
