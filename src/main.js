@@ -318,7 +318,9 @@ const missions = new Missions(scene, map, nav, {
   money: (m) => { $('money').textContent = m ? '৳ ' + m.toLocaleString('en-IN') : ''; },
 });
 player.planes = landmarks.planes;
-const apron = landmarks.planes[0]?.home;
+// the plane parked closest to each airfield, for the map legend
+const nearestPlane = (la, lo) => { const c = map.toXZ(la, lo); let b = null, bd = 3000; for (const p of landmarks.planes) { const d = Math.hypot(p.home.x - c.x, p.home.z - c.z); if (d < bd) { bd = d; b = p.home; } } return b; };
+const airfields = [['Shahjalal Airport — planes', 23.8402, 90.3972], ['Tejgaon air base — planes', 23.7765, 90.3870]].map(([n, la, lo]) => ({ n, p: nearestPlane(la, lo) })).filter((a) => a.p);
 const shops = new Shops(scene, map, {
   player, traffic, missions, bodies: { ...bodies, tony: assets.jack },
   display: { mannequinA: props.mannequinA, mannequinB: props.mannequinB, ak47: props.ak47, ak12: props.ak12,
@@ -344,7 +346,7 @@ shops.combat = combat; missions.combat = combat;
 const ICON = { cars: ['🚗', 'buy cars, bikes, autos'], guns: ['🔫', 'weapons, ammo, armour'], clothes: ['👕', 'outfits'] };
 bigmap.pois = [
   ...shops.list.map((s) => ({ n: s.name[1].split(' · ')[0], x: s.door.x, z: s.door.z, color: s.color, icon: ICON[s.id][0], sub: ICON[s.id][1] })),
-  ...(apron ? [{ n: 'Airport — planes', x: apron.x, z: apron.z, color: '#455a64', icon: '✈', sub: 'F to board' }] : []),
+  ...airfields.map((a) => ({ n: a.n, x: a.p.x, z: a.p.z, color: '#455a64', icon: '✈', sub: 'F to board' })),
   ...missions.list.map((m) => ({ n: m.title.split(' · ')[1] || m.title, x: missions.pos[m.start].x, z: missions.pos[m.start].z, color: '#e0a800', icon: '!', sub: `mission · ৳${m.reward}` })),
 ];
 bigmap.renderList();
