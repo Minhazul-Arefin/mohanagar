@@ -8,7 +8,7 @@ import { Rig } from './rig.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 // where the driver sits: x (+ = left side), root height, z as a fraction of half the length; wheel = hands forward
-const SEAT = { car: [-0.38, 0.08, 0.05, 1], police: [-0.38, 0.08, 0.05, 1], ambulance: [-0.5, 0.55, 0.62, 1], bus: [-0.55, 0.85, 0.8, 1], truck: [-0.5, 0.85, 0.72, 1],
+const SEAT = { car: [-0.4, 0.12, 0.02, 1], police: [-0.4, 0.12, 0.02, 1], ambulance: [-0.45, 0.55, 0.62, 1], bus: [-0.6, 0.85, 0.8, 1], truck: [-0.5, 0.85, 0.72, 1],
   cng: [0, 0.22, 0.25, 1], rickshaw: [0, 0.42, 0.45, 0], bike: [0, 0.32, -0.05, 0], cycle: [0, 0.3, -0.05, 0] };
 
 export const VMAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.2, side: THREE.DoubleSide });
@@ -200,11 +200,20 @@ export class Traffic {
     if (!d && this.driverCount < 24 && this.driverTpl.length) { d = new Rig(cloneSkinned(pick(this.driverTpl))); if (!d.ok) return; this.driverCount++; }
     if (!d) return;
     const [sx, sy, sz, wheel] = SEAT[v.type] || SEAT.car;
-    d.root.position.set(sx * v.halfW * 2, sy, sz * v.halfLen); d.root.rotation.set(0, 0, 0);
+    // fit the driver in: head below the roof (closed vehicles), seat a little right of centre (right-hand drive)
+    const H = (v.boxH ??= new THREE.Box3().setFromObject(v.mesh.children[0]).max.y - v.mesh.position.y);
+    const sc = v.type === 'bus' || v.type === 'truck' || v.type === 'ambulance' ? 1 : v.type === 'car' || v.type === 'police' ? 0.78 : wheel ? 0.88 : 0.95;
+    d.root.scale.setScalar(sc);
+    d.root.position.set(sx * v.halfW, sy, sz * v.halfLen); d.root.rotation.set(0, 0, 0);
     v.mesh.add(d.root); v.mesh.updateMatrixWorld(true);
     d.pose(0, 0, 0, false);
     for (const s of ['Left', 'Right']) { d.turn(s + 'UpLeg', ['x', wheel ? -1.45 : -1.2]); d.turn(s + 'Leg', ['x', wheel ? 1.45 : 1.3]); }
     d.aim(wheel ? -0.35 : -0.55, true);
+    // after posing: move the body so the head sits just under the roof (or the rider sits on the saddle)
+    d.root.updateMatrixWorld(true);
+    const head = new THREE.Box3().setFromObject(d.root).max.y - v.mesh.position.y;
+    const want = wheel ? H * 0.93 : ({ rickshaw: 1.05, bike: 0.85, cycle: 0.95 }[v.type] || 0.9) + 0.88 * sc;
+    d.root.position.y += want - head;
     v.driver = d;
   }
   dropDriver(v) { if (!v.driver) return; v.mesh.remove(v.driver.root); this.driverPool.push(v.driver); v.driver = null; }
