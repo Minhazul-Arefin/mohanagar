@@ -199,7 +199,11 @@ export class Traffic {
     let d = this.driverPool.pop();
     if (!d && this.driverCount < 24 && this.driverTpl.length) { d = new Rig(cloneSkinned(pick(this.driverTpl))); if (!d.ok) return; this.driverCount++; }
     if (!d) return;
-    const [sx, sy, sz, wheel] = SEAT[v.type] || SEAT.car;
+    this.placeRig(v, d); v.driver = d;
+  }
+  // sit a rigged character on / in an open vehicle (used for traffic drivers and for the player)
+  placeRig(v, d) {
+    const [sx, sy, sz, wheel] = SEAT[v.type] || SEAT.cng;
     // fit the driver in: head below the roof (closed vehicles), seat a little right of centre (right-hand drive)
     const H = (v.boxH ??= new THREE.Box3().setFromObject(v.mesh.children[0]).max.y - v.mesh.position.y);
     const sc = v.type === 'bus' || v.type === 'truck' || v.type === 'ambulance' ? 1 : v.type === 'car' || v.type === 'police' ? 0.78 : wheel ? 0.88 : 0.95;
@@ -214,8 +218,8 @@ export class Traffic {
     const head = new THREE.Box3().setFromObject(d.root).max.y - v.mesh.position.y;
     const want = wheel ? H * 0.93 : ({ rickshaw: 1.05, bike: 0.85, cycle: 0.95 }[v.type] || 0.9) + 0.88 * sc;
     d.root.position.y += want - head;
-    v.driver = d;
   }
+  seats(type) { return !!SEAT[type]; }
   dropDriver(v) { if (!v.driver) return; v.mesh.remove(v.driver.root); this.driverPool.push(v.driver); v.driver = null; }
   assignDrivers(p) {
     const near = this.vehicles.filter((v) => !v.player && !v.owned && !v.parked && SEAT[v.type] && Math.abs(v.pos.x - p.x) + Math.abs(v.pos.z - p.z) < 170)

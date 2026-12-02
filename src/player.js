@@ -82,6 +82,7 @@ export class Player {
     v.vx = v.fx * v.speed; v.vz = v.fz * v.speed; v.yawRate = 0;
     if (v.mesh.isGroup && v.mesh.children[1] && !v.crewOff) { v.mesh.children[1].visible = false; v.crewOff = true; } // driver steps out
     this.veh = v; this.mode = 'drive'; this.av.group.visible = false;
+    if (this.rig && this.traffic.seats(v.type)) { this.traffic.placeRig(v, this.rig); this.av.group.visible = true; this.seated = v; } // you sit on bikes, CNGs, rickshaws
     this.yaw = v.yaw + Math.PI; this.pitch = -0.18; this.mouseIdle = 9;
   }
   ride(v) {
@@ -90,6 +91,9 @@ export class Player {
   }
   leave(park) {
     const v = this.veh;
+    if (this.seated) { // get off: back on your feet
+      const r = this.rig.root; this.seated.mesh.remove(r); r.scale.setScalar(1); r.rotation.set(0, 0, 0); this.scene.add(r); this.seated = null;
+    }
     if (park) { v.player = false; v.parked = true; v.speed = 0; const sp = Math.hypot(v.vx || 0, v.vz || 0); if (sp > 1) v.slide = { vx: v.vx, vz: v.vz, spin: 0 }; v.vx = v.vz = 0; } else v.passenger = false;
     // step out on the left (kerb) side
     const lx = v.fz, lz = -v.fx;
