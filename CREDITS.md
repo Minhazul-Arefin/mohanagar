@@ -16,6 +16,7 @@
 | AK-12 SK carbine | `assets/models/props/ak12sk.glb` | [D_U](https://sketchfab.com/DU1701) | [low-poly AK-12 SK](https://sketchfab.com/3d-models/low-poly-ak-12-sk-2437e2f3c2f641cbbff0816a78da5416) — CC BY |
 | Mannequin "Winter Poise" (made with Meshy AI) | `assets/models/props/mannequin_winter.glb` | Grauwolf | Sketchfab — CC BY (as given by the uploader) · _link to be added_ |
 | Mannequin "Eirvanna, the Ivory Frost Oracle" | `assets/models/props/mannequin_oracle.glb` | _author to be confirmed_ | Sketchfab — CC · _link to be added_ |
+| Mannequin: woman in a sari | `assets/models/props/mannequin_sari.glb` | jubayed | Sketchfab — CC · _link to be added_ |
 | Clothes-shop building "Stone Atelier" | `assets/models/props/atelier.glb` | _author to be confirmed_ (plants: Rico Cilliers / Poly Haven, CC0) | Sketchfab — CC · _link to be added_ |
 | Yellow auto-rickshaw ("Chennai Auto") | `assets/models/vehicles/chennai_auto.glb` | _author to be confirmed_ | Sketchfab — CC · _link to be added_ |
 | Yamaha YZ450F dirt bike | `assets/models/vehicles/yz450f.glb` | Res1n | Sketchfab — CC · _link to be added_ |

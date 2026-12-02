@@ -159,7 +159,7 @@ const peopleTemplates = PEOPLE.map((n) => bodies[n]).filter(Boolean);
 const traffic = new Traffic(scene, map, sound, { assets: vehicles, drivers: peopleTemplates });
 // props: shop displays, rifles (see CREDITS.md)
 const props = {};
-await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['mannequinA', 'props/mannequin_winter'], ['mannequinB', 'props/mannequin_oracle'], ['atelier', 'props/atelier']].map(async ([k, f, rotY]) => {
+await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['mannequinA', 'props/mannequin_winter'], ['mannequinB', 'props/mannequin_oracle'], ['mannequinC', 'props/mannequin_sari'], ['atelier', 'props/atelier']].map(async ([k, f, rotY]) => {
   try { const g = (await new GLTFLoader().loadAsync(`assets/models/${f}.glb`)).scene; if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); props[k] = w; } else props[k] = g; } catch { /* missing: skip */ }
 }));
 await status('Launching boats at Sadarghat…');
@@ -331,7 +331,7 @@ const nearestPlane = (la, lo) => { const c = map.toXZ(la, lo); let b = null, bd 
 const airfields = [['Shahjalal Airport — planes', 23.8402, 90.3972], ['Tejgaon air base — planes', 23.7765, 90.3870]].map(([n, la, lo]) => ({ n, p: nearestPlane(la, lo) })).filter((a) => a.p);
 const shops = new Shops(scene, map, {
   player, traffic, missions, bodies: { ...bodies, tony: assets.jack },
-  display: { mannequinA: props.mannequinA, mannequinB: props.mannequinB, ak47: props.ak47, ak12: props.ak12,
+  display: { mannequinA: props.mannequinA, mannequinB: props.mannequinB, mannequinC: props.mannequinC, ak47: props.ak47, ak12: props.ak12,
     bike: vehicles.bike?.[0]?.scene, auto: vehicles.cng?.find((v) => v.name === 'chennai')?.scene },
   ui: {
     shop: (h) => { const el = $('shop'); if (el.innerHTML !== h) el.innerHTML = h; el.style.display = h ? 'block' : 'none'; },

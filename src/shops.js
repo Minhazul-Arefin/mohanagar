@@ -75,7 +75,7 @@ export class Shops {
       this.list.push({ ...s, door, glow, park });
       // shop-front displays: mannequins outside the clothes shop, a rifle rack at the gun shop, bikes / autos at the showroom
       const put = (obj, along, out, y = 0, yaw = face) => { if (!obj) return; const o = obj.clone(true); o.position.set(qx + dx * along + nx * (g.w / 2 + out), y, qz + dz * along + nz * (g.w / 2 + out)); o.rotation.y = yaw; o.traverse((m) => (m.castShadow = true)); scene.add(o); };
-      if (s.id === 'clothes') { put(display.mannequinA, -2.4, 1.9, 0.17, face + Math.PI); put(display.mannequinB, 2.4, 1.9, 0.17, face + Math.PI); }
+      if (s.id === 'clothes') { put(display.mannequinA, -2.4, 1.9, 0.17, face + Math.PI); put(display.mannequinB, 2.4, 1.9, 0.17, face + Math.PI); put(display.mannequinC, -4.8, 1.9, 0.17, face + Math.PI); }
       if (s.id === 'guns') { for (const [k, along] of [['ak47', -1.6], ['ak12', 1.6]]) { const gm = display[k]; if (gm) { const o = gm.clone(true); o.position.set(qx + dx * along + nx * (g.w / 2 + 2.45), 2.0, qz + dz * along + nz * (g.w / 2 + 2.45)); o.rotation.set(0, Math.atan2(dx, dz), 0.25); scene.add(o); } } }
       if (s.id === 'cars') { put(display.bike, -4, 1.4, 0.17, Math.atan2(dx, dz) + 0.5); put(display.auto, 4, 1.3, 0.17, Math.atan2(dx, dz) - 0.4); }
     }
