@@ -107,11 +107,10 @@ export class Player {
       mx = fx * f + rx * r; mz = fz * f + rz * r;
     }
     const len = Math.hypot(mx, mz), ox = p.x, oz = p.z;
-    const sp = k.ShiftLeft || k.ShiftRight ? 7.5 : 3.2;
-    if (len > 0) {
-      p.x += (mx / len) * sp * dt; p.z += (mz / len) * sp * dt;
-      this.face += wrap(Math.atan2(mx, mz) - this.face) * Math.min(1, dt * 10);
-    }
+    const sp = this.aimLock ? 2.6 : k.ShiftLeft || k.ShiftRight ? 7.5 : 3.2;
+    if (len > 0) { p.x += (mx / len) * sp * dt; p.z += (mz / len) * sp * dt; }
+    if (this.aimLock) this.face += wrap(Math.atan2(fx, fz) - this.face) * Math.min(1, dt * 18); // face where you aim, strafe
+    else if (len > 0) this.face += wrap(Math.atan2(mx, mz) - this.face) * Math.min(1, dt * 10);
     this.city.collide(p, 0.3);
     this.traffic.pushOut(p, 0.3);
     this.train.pushOut(p);
@@ -133,6 +132,7 @@ export class Player {
       this.amp = (this.amp || 0) + ((moving ? (sp > 5 ? 1 : 0.55) : 0) - (this.amp || 0)) * Math.min(1, dt * 8);
       this.t = (this.t || 0) + dt;
       this.rig.pose(this.phase, this.amp, this.t, !this.onGround);
+      if (this.postPose) this.postPose(this.rig);
       a.group.position.set(p.x, p.y + (moving ? Math.abs(Math.cos(this.phase)) * 0.035 * this.amp : 0), p.z);
       a.group.rotation.y = this.face; a.group.visible = !this.fp;
       return;
@@ -233,7 +233,9 @@ export class Player {
       cam.rotation.set(this.pitch, this.yaw, 0);
       return;
     }
-    const dist = this.mode === 'walk' ? 3.8 : (DRIVE[this.veh.type] || DRIVE.car).cam;
+    this.aimK = (this.aimK || 0) + ((this.aiming && this.mode === 'walk' ? 1 : 0) - (this.aimK || 0)) * Math.min(1, dt * 10);
+    const dist = this.mode === 'walk' ? 3.8 - 1.7 * this.aimK : (DRIVE[this.veh.type] || DRIVE.car).cam;
+    if (this.aimK > 0.01) { T.x += Math.cos(this.yaw) * 0.6 * this.aimK; T.z -= Math.sin(this.yaw) * 0.6 * this.aimK; T.y += 0.1 * this.aimK; } // over the right shoulder
     const cp = Math.cos(this.pitch), fx = -Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = -Math.cos(this.yaw) * cp;
     // pull the camera in if a building is in the way
     let d = dist;

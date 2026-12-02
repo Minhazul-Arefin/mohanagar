@@ -33,6 +33,23 @@ export class Rig {
       const a = w(this.b[side + 'Arm'].b), f = w(this.b[side + 'ForeArm'].b);
       const rest = f.sub(a).normalize(), target = new THREE.Vector3(sx * 0.16, -1, 0.04).normalize();
       this.hang[side] = new THREE.Quaternion().setFromUnitVectors(rest, target); // in character space
+      (this.restArm ||= {})[side] = rest.clone();
+    }
+    this.hand = bone('RightHand') || this.b.RightForeArm.b;
+  }
+  // arms forward: right arm points along the aim (pitch up/down); two = both hands (shotgun);
+  // strike 0..1 = a punch / bat swing through
+  aim(pitch, two = false, strike = 0) {
+    if (!this.ok) return;
+    this.root.updateMatrixWorld(true);
+    const dirR = new THREE.Vector3(-0.08 + strike * 0.35, Math.sin(pitch) - strike * 0.25, Math.cos(pitch)).normalize();
+    this.turn('Spine1', ['y', strike ? -0.5 + strike * 1.0 : (two ? -0.25 : -0.1)]);
+    this.turn('RightArm', new THREE.Quaternion().setFromUnitVectors(this.restArm.Right, dirR));
+    this.turn('RightForeArm', ['x', strike ? -0.9 * (1 - strike) : 0]);
+    if (two) {
+      const dirL = new THREE.Vector3(-0.45, Math.sin(pitch) - 0.05, Math.cos(pitch)).normalize();
+      this.turn('LeftArm', new THREE.Quaternion().setFromUnitVectors(this.restArm.Left, dirL));
+      this.turn('LeftForeArm', ['x', -0.35]);
     }
   }
   // set bone = (rotations about character axes, applied in order) * its rest orientation

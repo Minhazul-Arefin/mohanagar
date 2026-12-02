@@ -23,8 +23,9 @@ export class Sound {
     const now = this.ctx.currentTime;
     const dx = x - this.lx, dz = z - this.lz, d = Math.hypot(dx, dz);
     if (d > (kind === 'train' ? 400 : 90)) return;
-    if (kind !== 'train' && now - this.last < 0.3) return;
-    this.last = now;
+    const fx = kind === 'pistol' || kind === 'shotgun' || kind === 'punch' || kind === 'hit';
+    if (kind !== 'train' && !fx && now - this.last < 0.3) return;
+    if (!fx) this.last = now;
     const vol = kind === 'train' ? 0.5 / (1 + d / 60) : 1 / (1 + d / 8);
     const pan = d > 0.1 ? Math.max(-1, Math.min(1, (dx * -this.fz + dz * this.fx) / d)) * 0.8 : 0;
     const out = this.ctx.createStereoPanner(); out.pan.value = pan; out.connect(this.master);
@@ -41,7 +42,18 @@ export class Sound {
       g.gain.setValueAtTime(vol * 0.25, now + t0); g.gain.exponentialRampToValueAtTime(0.001, now + t0 + 0.25);
       o.connect(g).connect(out); o.start(now + t0); o.stop(now + t0 + 0.3);
     };
+    const noise = (dur, f, q, v) => {
+      const n = Math.floor(this.ctx.sampleRate * dur), b = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+      const src = this.ctx.createBufferSource(), bp = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+      src.buffer = b; bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; g.gain.value = v;
+      src.connect(bp).connect(g).connect(out); src.start(now);
+    };
     switch (kind) {
+      case 'pistol': noise(0.18, 1400, 0.7, vol * 1.6); tone(140, 'sine', 0, 0.08, vol * 0.4, 400); break;
+      case 'shotgun': noise(0.35, 700, 0.5, vol * 2.2); tone(90, 'sine', 0, 0.15, vol * 0.6, 300); break;
+      case 'punch': noise(0.07, 500, 1.2, vol * 0.8); break;
+      case 'hit': noise(0.1, 300, 1.0, vol * 1.0); break;
       case 'car': tone(420, 'square', 0, 0.35, vol * 0.08); tone(520, 'square', 0, 0.35, vol * 0.08); break;
       case 'bus': tone(300, 'sawtooth', 0, 0.6, vol * 0.1, 1400); tone(370, 'sawtooth', 0, 0.6, vol * 0.1, 1400); break;
       case 'cng': tone(650, 'square', 0, 0.12, vol * 0.07); tone(650, 'square', 0.18, 0.12, vol * 0.07); break;

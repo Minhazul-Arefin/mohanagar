@@ -6,6 +6,7 @@ import * as THREE from 'three';
 const P = {
   taltola: [23.7516, 90.4247], kamalapur: [23.7318, 90.4246], shapla: [23.7266, 90.4216], baitul: [23.7295, 90.4131],
   minar: [23.7271, 90.3966], shahbag: [23.7385, 90.3955], ramna: [23.7380, 90.4006], du: [23.7266, 90.4021],
+  malibagh: [23.7487, 90.4130], railgate: [23.7450, 90.4290], // railgate: snapped to the nearest level crossing
 };
 export const MISSIONS = [
   {
@@ -23,6 +24,14 @@ export const MISSIONS = [
       { at: 'shapla', text: 'Drive around Shapla Chattar' },
       { at: 'baitul', text: 'Drop the client at Baitul Mukarram' },
       { at: 'minar', text: 'Pick up his brother at the Central Shaheed Minar' },
+    ],
+  },
+  {
+    id: 's1-mastaan', sector: 1, title: 'চাঁদাবাজ · The Chanda Collectors', start: 'malibagh', reward: 2000, time: 420, need: 'foot',
+    intro: 'Mastaans are squeezing the Khilgaon shopkeepers for chanda. Karim Chacha begs you to run them off the railgate bazaar. Fists work — a bat or a pistol from Shikari Arms works better.',
+    steps: [
+      { at: 'railgate', text: 'Get to the Khilgaon railgate bazaar', r: 30 },
+      { at: 'railgate', text: 'Beat the mastaans', fight: 5, armed: 0.35, r: 60 },
     ],
   },
   {
@@ -47,6 +56,8 @@ export class Missions {
       const nr = map.nearestRoad(this.pos[k].x, this.pos[k].z);
       if (nr && nr.d > 2) { const s = nr.seg, dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((this.pos[k].x - s.ax) * dx + (this.pos[k].z - s.az) * dz) / L2)); this.pos[k] = { x: s.ax + dx * t, z: s.az + dz * t }; }
     }
+    // the railgate mission happens at the real level crossing nearest that spot
+    if (map.crossings && map.crossings.length) { const g = this.pos.railgate, c = map.crossings.reduce((b, q) => (Math.hypot(q.x - g.x, q.z - g.z) < Math.hypot(b.x - g.x, b.z - g.z) ? q : b)); if (Math.hypot(c.x - g.x, c.z - g.z) < 900) this.pos.railgate = { x: c.x + 12, z: c.z + 12 }; }
     let save = {}; try { save = JSON.parse(localStorage.getItem('mohanagar-save') || '{}'); } catch { /* fresh */ }
     this.money = save.money || 0; this.done = new Set(save.done || []);
     // beacons: tall soft light pillars (yellow = start, purple = checkpoint)
@@ -76,6 +87,7 @@ export class Missions {
   end(ok) {
     const m = this.active.m;
     this.active = null; this.cp.visible = false; this.nav.clear();
+    if (this.combat) this.combat.clearGang();
     this.beacons.forEach((b, i) => { b.visible = true; b.material = this.done.has(MISSIONS[i].id) ? this.doneMat : this.startMat; });
     if (ok) {
       this.money += m.reward; this.done.add(m.id); this.saveGame(); this.ui.money(this.money);
@@ -102,7 +114,17 @@ export class Missions {
     const okMode = a.m.need === 'drive' ? mode === 'drive' : a.m.need === 'foot' ? mode !== 'drive' : true;
     let warn = '';
     if (!okMode) warn = a.m.need === 'drive' ? '<br><span style="color:#ffb74d">Get in a vehicle (F)!</span>' : '<br><span style="color:#ffb74d">No driving on this one — walk or ride (G).</span>';
-    this.ui.panel(`<b>${a.m.title}</b> · ⏱ ${fmt(Math.max(0, a.t))}<br>${a.step + 1}/${a.m.steps.length} · ${s.text}${warn}<br><span style="opacity:.6">Backspace: give up</span>`);
+    const left = s.fight && a.spawned ? ` — <b>${this.combat.gangLeft}</b> left` : '';
+    this.ui.panel(`<b>${a.m.title}</b> · ⏱ ${fmt(Math.max(0, a.t))}<br>${a.step + 1}/${a.m.steps.length} · ${s.text}${left}${warn}<br><span style="opacity:.6">Backspace: give up</span>`);
+    if (s.fight) { // a fight: the gang shows up when you get close, the step is done when they are all down
+      if (!a.spawned && Math.hypot(p.x - px, p.z - pz) < 40) { this.combat.spawnGang(p.x, p.z, s.fight, s.armed); a.spawned = true; this.ui.toast('⚠️ Mastaans! Fight them off.', 2.5); }
+      if (a.spawned && this.combat.gangLeft === 0) {
+        a.step++; a.spawned = false;
+        if (a.step >= a.m.steps.length) { this.end(true); return; }
+        this.goStep(px, pz);
+      } else if (a.t <= 0) this.end(false);
+      return;
+    }
     if (!this.nav.dest && Math.hypot(p.x - px, p.z - pz) > 40) this.nav.setDestination(s.text, p.x, p.z, px, pz); // GPS clears itself near the target; keep it on
     if (okMode && Math.hypot(p.x - px, p.z - pz) < (s.r || 14)) {
       a.step++;

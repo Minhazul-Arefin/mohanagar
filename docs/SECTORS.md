@@ -50,4 +50,8 @@ Definitions live in `src/sectors.js`.
 - **Shops** (`src/shops.js`, press **E** at the glowing doorway, pay with mission money):
   Jamdani Fashion House (outfits, near Baitul Mukarram market), Motijheel Motors (rickshaw → bus, parked outside for you,
   at Kakrail), Shikari Arms (Topkhana Road; items wait for the combat update).
-- **Still to do**: combat (use the weapons), fix anything found in the in-game check.
+- **Combat** (`src/combat.js`): health + armour bars, fists / cricket bat / pistol / shotgun (1–4 or wheel), right mouse
+  aims over the shoulder, left mouse fires or swings. Bullets stop at walls; muzzle flash, tracers, impacts, sounds.
+  Pedestrians run from gunfire and get knocked down (then get up and flee). Mastaan gangs chase you (sticks or pistols).
+  Knocked out → wake up at Dhaka Medical College (৳300). New mission *The Chanda Collectors* (Malibagh → Khilgaon railgate).
+- **Still to do**: fix anything found in the in-game check.

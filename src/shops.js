@@ -75,9 +75,11 @@ export class Shops {
   menu() {
     const s = this.open, money = this.missions.money;
     const rows = s.items.map(([id, label, price], i) => {
-      const have = s.id !== 'cars' && this.owned.has(s.id + ':' + id) || (s.id === 'clothes' && id === 'tony');
+      const have = s.id !== 'cars' && id !== 'armour' && this.owned.has(s.id + ':' + id) || (s.id === 'clothes' && id === 'tony');
       const wearing = s.id === 'clothes' && this.outfit === id;
-      const tag = wearing ? ' ✓ wearing' : have ? (s.id === 'clothes' ? ' · owned' : ' · owned') : ` — ৳${price.toLocaleString('en-IN')}`;
+      const refill = s.id === 'guns' && have && id !== 'bat' ? Math.ceil(price / 4) : 0;
+      const extra = s.id === 'guns' && this.combat && this.combat.ammo[id] !== undefined && have ? ` (${this.combat.ammo[id]} rounds)` : id === 'armour' && this.combat ? ` (now ${Math.round(this.combat.armour)})` : '';
+      const tag = wearing ? ' ✓ wearing' : refill ? `${extra} · ammo ৳${refill.toLocaleString('en-IN')}` : have ? ' · owned' : `${extra} — ৳${price.toLocaleString('en-IN')}`;
       const poor = !have && price > money ? ' style="opacity:.45"' : '';
       return `<div${poor}><kbd>${i + 1}</kbd> ${label}${tag}</div>`;
     }).join('');
@@ -86,11 +88,12 @@ export class Shops {
   buy(i) {
     const s = this.open, it = s.items[i]; if (!it) return;
     const [id, label, price] = it, key = s.id + ':' + id;
-    const have = s.id !== 'cars' && (this.owned.has(key) || (s.id === 'clothes' && id === 'tony'));
-    if (!have) {
-      if (this.missions.money < price) { this.ui.toast(`Not enough money for the ${label} — do some missions (yellow beacons).`, 3); return; }
-      this.missions.money -= price; this.missions.saveGame(); this.ui.money(this.missions.money);
-      if (s.id !== 'cars') this.owned.add(key);
+    const have = s.id !== 'cars' && id !== 'armour' && (this.owned.has(key) || (s.id === 'clothes' && id === 'tony'));
+    const cost = !have ? price : s.id === 'guns' && id !== 'bat' ? Math.ceil(price / 4) : 0; // owned guns: buy ammo
+    if (cost) {
+      if (this.missions.money < cost) { this.ui.toast(`Not enough money for the ${label} — do some missions (yellow beacons).`, 3); return; }
+      this.missions.money -= cost; this.missions.saveGame(); this.ui.money(this.missions.money);
+      if (s.id !== 'cars' && id !== 'armour') this.owned.add(key);
     }
     if (s.id === 'clothes') {
       const src = id === 'tony' ? this.bodies.tony : this.bodies[id];
@@ -98,7 +101,10 @@ export class Shops {
     } else if (s.id === 'cars') {
       this.traffic.spawnParked(id, s.park.x, s.park.z, s.park.yaw);
       this.ui.toast(`🔑 Your ${label} is parked outside. Press F next to it to drive.`, 4);
-    } else this.ui.toast(`🛒 Bought: ${label}. It'll come in handy in the combat missions.`, 3);
+    } else {
+      if (this.combat) this.combat.give(id);
+      this.ui.toast(id === 'armour' ? '🦺 Body armour on (100).' : have && id !== 'bat' ? `🔫 More ${label} ammo.` : `🛒 ${label} — press ${['bat', 'pistol', 'shotgun'].indexOf(id) + 2} to hold it, right mouse to aim, left mouse to ${id === 'bat' ? 'swing' : 'fire'}.`, 3.5);
+    }
     this.save(); this.menu();
   }
   key(code) {

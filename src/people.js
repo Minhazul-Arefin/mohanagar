@@ -60,6 +60,13 @@ export class People {
       return n;
     }
   }
+  // run away from (x, z) along the footpaths for a while
+  scare(n, x, z, secs = 8) {
+    n.baseSpeed ||= n.speed; n.speed = n.baseSpeed * 3.6; n.flee = secs; n.wait = 0;
+    if ((x - n.x) * n.fx + (z - n.z) * n.fz > 0) { n.dir = -n.dir; n.s = n.e.len - n.s; this.track(n); } // heading toward it: turn round
+  }
+  panic(x, z, r) { for (const n of this.list) if (!n.down && Math.hypot(n.x - x, n.z - z) < r) this.scare(n, x, z, rand(6, 10)); }
+  knock(n, x, z) { n.down = 3.5; n.fromX = x; n.fromZ = z; n.wait = 0; }
   track(n) {
     const o = this.map.sample(n.e, n.s, n.dir, this.o);
     const lx = o.dz, lz = -o.dx; // left of travel
@@ -109,6 +116,13 @@ export class People {
         if (n.rig) { n.amp = (n.amp || 0) * 0.85; if (animate) n.rig.pose(n.phase, n.amp, t + n.phase, false); return; }
         n.legL.rotation.x *= 0.8; n.legR.rotation.x *= 0.8; n.armL.rotation.x *= 0.8; n.armR.rotation.x *= 0.8;
       };
+      if (n.down > 0) { // knocked over: lie, then get up and run
+        n.down -= dt; n.group.rotation.order = 'YXZ';
+        n.group.rotation.x += ((n.down > 0.6 ? -1.45 : 0) - n.group.rotation.x) * Math.min(1, dt * 7);
+        if (n.down <= 0) { n.group.rotation.x = 0; this.scare(n, n.fromX, n.fromZ, 10); }
+        continue;
+      }
+      if (n.flee > 0) { n.flee -= dt; if (n.flee <= 0) n.speed = n.baseSpeed; }
       if (n.wait > 0) { n.wait -= dt; still(); continue; }
       // stop for player and closed rail gates
       const px = player.x - n.x, pz = player.z - n.z;
@@ -133,8 +147,8 @@ export class People {
         n.group.rotation.y += diff * Math.min(1, dt * 8);
       }
       if (n.rig) {
-        n.phase += dt * n.speed * 3.4;
-        n.amp = (n.amp || 0) + (0.5 - (n.amp || 0)) * Math.min(1, dt * 6);
+        n.phase += dt * n.speed * (n.flee > 0 ? 2.1 : 3.4);
+        n.amp = (n.amp || 0) + ((n.flee > 0 ? 1 : 0.5) - (n.amp || 0)) * Math.min(1, dt * 6);
         if (animate) n.rig.pose(n.phase, n.amp, t + n.phase, false);
       } else {
         n.phase += dt * n.speed * 4.4;

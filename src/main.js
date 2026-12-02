@@ -20,6 +20,7 @@ import { makeSectors, sectorAt } from './sectors.js';
 import { sector1Plan, createSector1 } from './sector1.js';
 import { Missions } from './missions.js';
 import { Shops } from './shops.js';
+import { Combat, WEAPONS } from './combat.js';
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -275,9 +276,34 @@ const shops = new Shops(scene, map, {
     money: (m) => { $('money').textContent = m ? '৳ ' + m.toLocaleString('en-IN') : ''; },
   },
 });
+// ---------- combat ----------
+let hurtT = 0;
+const combat = new Combat(scene, {
+  player, people, city, map, sound, camera, bodies,
+  ui: {
+    hud: (c) => { $('hpbar').style.width = Math.max(0, c.hp) + '%'; $('arbar').style.width = c.armour + '%'; const W = WEAPONS[c.weapon]; $('weapon').textContent = `${W.icon} ${W.name}${W.ammo ? ' · ' + (c.ammo[c.weapon] || 0) : ''}`; },
+    toast: (h, sec) => { $('toast').innerHTML = h; $('toast').style.display = 'block'; toastT = sec; },
+    flash: () => { $('hurt').style.opacity = 1; hurtT = 0.15; },
+  },
+});
+shops.combat = combat; missions.combat = combat;
+combat.onDown = () => {
+  if (missions.active) missions.end(false);
+  const fee = Math.min(missions.money, 300); missions.money -= fee; missions.saveGame(); missions.ui.money(missions.money);
+  $('toast').innerHTML = `🏥 <b>Knocked out</b><br>You wake up at Dhaka Medical College. Treatment: ৳${fee}.`; $('toast').style.display = 'block'; toastT = 4;
+};
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (!started || bigmap.open || document.pointerLockElement !== renderer.domElement) return;
+  if (e.button === 0) combat.fire();
+  if (e.button === 2) combat.aiming = true;
+});
+addEventListener('mouseup', (e) => { if (e.button === 2) combat.aiming = false; });
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('wheel', (e) => { if (started && !bigmap.open && player.mode === 'walk') combat.cycle(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 addEventListener('keydown', (e) => {
   if (!started || bigmap.open || e.repeat) return;
   if (shops.key(e.code)) return;
+  if (combat.key(e.code)) return;
   if (e.code === 'KeyE' || e.code === 'Backspace') missions.key(e.code, player);
 });
 bigmap = new BigMap($('bigmap'), map, city, nav, {
@@ -343,7 +369,10 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);
   step(dt);
-  player.update(dt, started && !bigmap.open && !travelling && !shops.open);
+  player.update(dt, started && !bigmap.open && !travelling && !shops.open && !combat.downed);
+  combat.update(dt, t);
+  if (hurtT > 0 && (hurtT -= dt) <= 0) $('hurt').style.opacity = 0;
+  $('cross').style.display = combat.aiming && WEAPONS[combat.weapon].range && player.mode === 'walk' ? 'block' : 'none';
   city.stream(player.pos.x, player.pos.z, low ? 3 : 5);
   sound.setListener(player.pos.x, player.pos.z, -Math.sin(player.yaw), -Math.cos(player.yaw));
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);
@@ -374,4 +403,4 @@ function frame() {
   else { grade.uniforms.uTime.value = t % 100; composer.render(dt); }
 }
 frame();
-window.__game = { shops, missions, sector1, scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };
+window.__game = { combat, shops, missions, sector1, scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };
