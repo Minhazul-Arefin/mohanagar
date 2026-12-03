@@ -174,14 +174,44 @@ await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18
   if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); aircraft[k] = w; } else aircraft[k] = g; } catch { /* missing */ }
 }));
 if (aircraft.coach) train.setCoach(aircraft.coach); // Bangladesh Railway LHB coaches
-// every aircraft at the air bases in the J-7's matte grey (the MiG-33 was silver, the C-18A white, the C-17 textured)
-const J7_GREY = '#787b7a';
+// every aircraft at the air bases in the J-7's camouflage: Bangladesh Air Force air-superiority grey, light grey with
+// soft darker mottles and faint panel lines (tones measured from the J-7's own texture). The other models have their
+// own UV layouts, so the pattern is projected from each one's shape (onto a second UV set: their own textures stay).
+const CAMO = (() => {
+  const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d');
+  let sd = 9; const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  x.fillStyle = '#8f9696'; x.fillRect(0, 0, N, N);
+  const blob = (cx, cy, R, rgb, a) => { for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) { // drawn 9 times so it tiles
+    const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, R); g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.6, `rgba(${rgb},${a * 0.6})`); g.addColorStop(1, `rgba(${rgb},0)`);
+    x.fillStyle = g; x.fillRect(cx + ox - R, cy + oy - R, 2 * R, 2 * R); } };
+  for (let i = 0; i < 70; i++) blob(r() * N, r() * N, 30 + r() * 70, '112,120,117', 0.5);  // mid grey clouds
+  for (let i = 0; i < 40; i++) blob(r() * N, r() * N, 18 + r() * 45, '94,93,94', 0.45);   // dark mottles
+  for (let i = 0; i < 45; i++) blob(r() * N, r() * N, 15 + r() * 40, '158,165,166', 0.35); // light patches
+  x.strokeStyle = 'rgba(55,58,58,0.28)'; x.lineWidth = 1; // panel lines
+  for (let k = 0; k < N; k += 64) { x.beginPath(); x.moveTo(k + 0.5, 0); x.lineTo(k + 0.5, N); x.stroke(); }
+  for (let k = 32; k < N; k += 128) { x.beginPath(); x.moveTo(0, k + 0.5); x.lineTo(N, k + 0.5); x.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.channel = 1; t.anisotropy = 4; return t;
+})();
+function camoUV(mesh) { // uv1 from position: each vertex projected along its normal's main axis, one texture tile per 10 m
+  const g = mesh.geometry; if (g.attributes.uv1) return; if (!g.attributes.normal) g.computeVertexNormals();
+  mesh.updateWorldMatrix(true, false);
+  const P = g.attributes.position, Nm = g.attributes.normal, uv = new Float32Array(P.count * 2), v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+  for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld); n.fromBufferAttribute(Nm, i).applyMatrix3(nm);
+    const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+    const [u, w] = ay >= ax && ay >= az ? [v.x, v.z] : ax >= az ? [v.z, v.y] : [v.x, v.y];
+    uv[i * 2] = u / 10; uv[i * 2 + 1] = w / 10;
+  }
+  g.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
+}
 for (const k of ['mig33', 'c17', 'c18', 'scifijet']) aircraft[k]?.traverse((m) => {
-  if (m.isMesh) for (const mt of [].concat(m.material)) {
+  if (!m.isMesh) return; let painted = false;
+  for (const mt of [].concat(m.material)) {
     if (!mt.color || /glass|canopy|flag|pilot|seat|window|exhaust|wheel|tyre|tire/i.test(mt.name) || (mt.transparent && !mt.map)) continue;
     if (!mt.map && mt.color.getHSL({}, THREE.SRGBColorSpace).l < 0.15) continue; // near-black parts: intakes, nozzles, dark glass stay dark
-    mt.map = null; mt.transparent = false; mt.opacity = 1; mt.color.set(J7_GREY); mt.metalness = 0.15; mt.roughness = 0.85; mt.needsUpdate = true;
+    mt.map = CAMO; mt.transparent = false; mt.opacity = 1; mt.color.set('#ffffff'); mt.metalness = 0.05; mt.roughness = 0.85; mt.needsUpdate = true; painted = true;
   }
+  if (painted) camoUV(m);
 });
 // the J-7's weapons: four air-to-air missiles on pylons under the wings (fired with the right mouse, see combat.js)
 if (aircraft.j7) {
