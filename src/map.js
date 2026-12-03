@@ -43,6 +43,7 @@ export class CityMap {
     this.buildIndex();
     this.markMedians();
     this.buildRailLine();
+    this.buildMetroLine();
     this.buildTileIndex();
   }
 
@@ -251,6 +252,48 @@ export class CityMap {
     return out;
   }
 
+  // Dhaka Metro Line 6: OSM maps its two tracks separately, a few metres apart and noisy. Merge them into one
+  // smooth centreline (one viaduct, trains keep left 2 m either side), resampled every 20 m.
+  buildMetroLine() {
+    const ways = this.rails.filter((r) => r.k === 'subway' && r.elev && !r.svc);
+    const ends = new Map(), used = new Set(), chains = [];
+    ways.forEach((w, i) => { for (const p of [w.pts[0], w.pts[w.pts.length - 1]]) { if (!ends.has(p)) ends.set(p, []); ends.get(p).push(i); } });
+    for (let i = 0; i < ways.length; i++) {
+      if (used.has(i)) continue;
+      used.add(i); let c = ways[i].pts.slice(); const members = [ways[i]];
+      for (let grow = true; grow;) {
+        grow = false;
+        for (const end of [c[c.length - 1], c[0]]) {
+          const j = (ends.get(end) || []).find((k) => !used.has(k)); if (j === undefined) continue;
+          used.add(j); members.push(ways[j]); const w = ways[j].pts;
+          if (end === c[c.length - 1]) c = c.concat(w[0] === end ? w.slice(1) : w.slice(0, -1).reverse());
+          else c = (w[w.length - 1] === end ? w.slice(0, -1) : w.slice(1).reverse()).concat(c);
+          grow = true; break;
+        }
+      }
+      chains.push({ c, members });
+    }
+    const plen = (c) => c.reduce((s, p, i) => (i ? s + Math.hypot(p.x - c[i - 1].x, p.z - c[i - 1].z) : 0), 0);
+    chains.sort((a, b) => plen(b.c) - plen(a.c));
+    this.metroLine = { pts: [], cum: [0], len: 0, y: 11 };
+    if (chains.length < 1 || plen(chains[0].c) < 1000) return;
+    const A = chains[0].c, B = chains[1] && plen(chains[1].c) > 1000 ? chains[1].c : null;
+    for (const ch of chains.slice(0, B ? 2 : 1)) for (const r of ch.members) r.main = true; // drawn as the one viaduct instead
+    const near = (p, C) => { let best = null, bd = 12; for (let i = 1; i < C.length; i++) { const a = C[i - 1], b = C[i], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / L2)), x = a.x + dx * t, z = a.z + dz * t, d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = { x, z }; } } return best; };
+    // resample A every 20 m, pull each point halfway to B, then smooth
+    const cumA = [0]; for (let i = 1; i < A.length; i++) cumA.push(cumA[i - 1] + Math.hypot(A[i].x - A[i - 1].x, A[i].z - A[i - 1].z));
+    const total = cumA[cumA.length - 1], n = Math.max(2, Math.round(total / 20)), raw = [];
+    for (let k = 0, i = 1; k <= n; k++) {
+      const u = (k / n) * total; while (i < A.length - 1 && cumA[i] < u) i++;
+      const t = (u - cumA[i - 1]) / ((cumA[i] - cumA[i - 1]) || 1), p = { x: A[i - 1].x + (A[i].x - A[i - 1].x) * t, z: A[i - 1].z + (A[i].z - A[i - 1].z) * t };
+      const q = B && near(p, B); raw.push(q ? { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 } : p);
+    }
+    let pts = raw;
+    for (let it = 0; it < 3; it++) pts = pts.map((p, i) => (i === 0 || i === pts.length - 1 ? p : { x: (pts[i - 1].x + p.x * 2 + pts[i + 1].x) / 4, z: (pts[i - 1].z + p.z * 2 + pts[i + 1].z) / 4 }));
+    const M = this.metroLine; M.pts = pts.map((p) => ({ x: p.x, z: p.z, y: M.y }));
+    for (let i = 1; i < M.pts.length; i++) M.cum.push(M.cum[i - 1] + Math.hypot(M.pts[i].x - M.pts[i - 1].x, M.pts[i].z - M.pts[i - 1].z));
+    M.len = M.cum[M.cum.length - 1];
+  }
   buildRailLine() {
     const ways = this.rails.filter((r) => r.k === 'rail' && !r.svc).map((r) => r.pts.slice());
     const ends = new Map(); // endpoint node -> way indices, for fast chaining

@@ -819,9 +819,28 @@ export function createCity(scene, renderer, map, opts = {}) {
 
   // ---------- railway ----------
   const sleepers = [];
+  // Dhaka Metro Line 6: one viaduct along the merged centreline, two tracks 4 m apart
+  const ML = map.metroLine, MLN = ML && ML.pts.length > 1 ? normals(ML.pts) : [];
+  function* metroPass() {
+    if (!MLN.length) return;
+    for (let i = 1; i < ML.pts.length; i++) {
+      const a = ML.pts[i - 1], c = ML.pts[i];
+      if (!ch.inside((a.x + c.x) / 2, (a.z + c.z) / 2)) continue;
+      deckSegment(a, c, MLN[i - 1], MLN[i], 10, false);
+      const dx = c.x - a.x, dz = c.z - a.z, L = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz), n = MLN[i - 1];
+      const pl = ch.b((a.x + c.x) / 2, (a.z + c.z) / 2, 'plain');
+      for (const t of [-2, 2]) {
+        const mx = (a.x + c.x) / 2 + n[0] * t, mz = (a.z + c.z) / 2 + n[1] * t;
+        pl.box(2.6, 0.16, L + 0.3, '#77746e', mx, ML.y + 0.08, mz, 0, yaw, 0); // track bed
+        for (const g of [-0.72, 0.72]) pl.box(0.08, 0.14, L + 0.3, '#4a4744', mx + n[0] * g, ML.y + 0.23, mz + n[1] * g, 0, yaw, 0);
+      }
+      if (i % 8 === 0) yield;
+    }
+  }
   function* railsPass(rails) {
   for (const rl of rails) {
     yield;
+    if (rl.main) continue; // the Line 6 tracks: drawn by metroPass
     const pts = rl.elev ? rl.pts.map((p) => ({ x: p.x, z: p.z, y: 11 })) : rl.pts, N = normals(pts), cum = cumulative(pts);
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], c = pts[i], na = N[i - 1], nc = N[i];
@@ -1030,6 +1049,7 @@ export function createCity(scene, renderer, map, opts = {}) {
     cur.step = 'signals'; yield* signalsPass();
     cur.step = 'life'; yield* lifePass(roads);
     cur.step = 'rails'; yield* railsPass([...content.rails]);
+    cur.step = 'metro'; yield* metroPass();
     cur.step = 'aero'; yield* aeroPass([...content.aero]);
     cur.step = 'trees'; yield* scatterPass();
     cur.step = 'meshes';

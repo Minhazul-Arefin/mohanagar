@@ -11,6 +11,7 @@ import { createCity } from './city.js';
 import { Traffic, VMAT, LIGHT_MAT } from './traffic.js';
 import { People, PMAT } from './people.js';
 import { Train } from './train.js';
+import { Metro } from './metro.js';
 import { Sound } from './sound.js';
 import { Minimap } from './minimap.js';
 import { Player } from './player.js';
@@ -188,6 +189,8 @@ await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18
   if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); aircraft[k] = w; } else aircraft[k] = g; } catch { /* missing */ }
 }));
 if (aircraft.coach) train.setCoach(aircraft.coach); // Bangladesh Railway LHB coaches
+// Dhaka Metro Rail (MRT Line 6): stations on the viaduct and three trains (tools/blender/metro.py)
+const metro = new Metro(scene, map, await new GLTFLoader().loadAsync('assets/models/vehicles/metro.glb').then((g) => g.scene).catch(() => null));
 // every aircraft at the air bases in the J-7's camouflage: Bangladesh Air Force air-superiority grey, light grey with
 // soft darker mottles and faint panel lines (tones measured from the J-7's own texture). The other models have their
 // own UV layouts, so the pattern is projected from each one's shape (onto a second UV set: their own textures stay).
@@ -505,6 +508,7 @@ else $('overlay').classList.remove('hidden');
 function step(dt) {
   t += dt;
   train.update(dt);
+  metro.update(dt);
   city.update(dt, train);
   traffic.update(dt, t, player.pos, [player.pos, ...people.list.map((n) => ({ x: n.x, z: n.z, y: n.group.position.y }))], city.gates);
   people.update(dt, t, player.pos, traffic, city.gates);
@@ -553,4 +557,4 @@ function frame() {
   else { grade.uniforms.uTime.value = t % 100; composer.render(dt); }
 }
 frame();
-window.__game = { combat, shops, missions, sector1, scene, camera, player, traffic, people, train, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };
+window.__game = { combat, shops, missions, sector1, scene, camera, player, traffic, people, train, metro, city, map, renderer, setView: (y, p) => { player.yaw = y; player.pitch = p; } };
