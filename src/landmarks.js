@@ -191,26 +191,104 @@ export function createLandmarks(scene, map, city, opts = {}) {
   }
   // ---- aircraft on the aprons: your models (Biman A310, DC-9 at the airport; J-7s and C-17s at the air bases) ----
   const AC = opts.aircraft || {};
+  // stands in rows: along the apron's longest edges, nose out toward the taxiway, with yellow lead-in lines
+  const mark = new GeoBuilder(), Y = '#e8c21a';
+  const size = {}; // footprint of each model: w across (x), d along the nose (z)
+  for (const [k, o] of Object.entries(AC)) { const b = new THREE.Box3().setFromObject(o); size[k] = { w: b.max.x - b.min.x, d: b.max.z - b.min.z }; }
+  size.hangar = { w: 32, d: 60 }; size.airliner = { w: 36, d: 40 };
+  const THRUST = { scifijet: 48, j7: 34, mig33: 34, bizjet: 22, c17: 18, c18: 18 };
   for (const a of city.bigAreas.filter((x) => x.k === 'apron')) {
     const area = (a.x1 - a.x0) * (a.z1 - a.z0); if (area < 8000) continue;
     const lat = map.origin[0] - ((a.z0 + a.z1) / 2) / 110540, military = lat < 23.8; // Tejgaon air base: military · Shahjalal airport: airliners only
     const pool = (military ? [['j7', 3], ['mig33', 2], ['c17', 1], ['c18', 1], ['scifijet', 0.5]] : [['a310', 2], ['dc9', 1], ['bizjet', 1]]).filter(([k]) => AC[k]);
-    // hangars along a military apron
-    if (military && AC.hangar && area > 20000) for (let h = 0, tr = 0; h < 2 && tr < 30; tr++) {
-      const x = rand(a.x0 + 40, a.x1 - 40), z = rand(a.z0 + 40, a.z1 - 40); if (!pointIn(a.P, x, z)) continue;
-      const o = AC.hangar.clone(true), yaw = rand(0, 6.28); o.position.set(x, 0, z); o.rotation.y = yaw; o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); scene.add(o); h++;
+    const choose = () => { if (!pool.length) return 'airliner'; let r = rng() * pool.reduce((s2, p) => s2 + p[1], 0); return pool.find((p) => (r -= p[1]) <= 0)?.[0] || pool[0][0]; };
+    const P = a.P, used = [];
+    const fits = (x, z, yaw, w, d) => { const c = Math.cos(yaw), sn = Math.sin(yaw); return [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2], [0, 0]].every(([px, pz]) => pointIn(P, x + px * c + pz * sn, z - px * sn + pz * c)) && used.every((u) => Math.hypot(u.x - x, u.z - z) > u.r + Math.hypot(w, d) / 2); };
+    // edges, each with its inward normal; best first: long ones whose rows face the runway (the airfield's middle)
+    const cx = (a.x0 + a.x1) / 2, cz = (a.z0 + a.z1) / 2, field = city.bigAreas.find((f) => f.k === 'aerodrome' && pointIn(f.P, cx, cz));
+    const fx = field ? (field.x0 + field.x1) / 2 : cx, fz = field ? (field.z0 + field.z1) / 2 : cz;
+    const edges = P.map((p, i) => {
+      const q = P[(i + 1) % P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), dx = (q[0] - p[0]) / L, dz = (q[1] - p[1]) / L; let nx = -dz, nz = dx;
+      const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2; if (!pointIn(P, mx + nx * 3, mz + nz * 3)) { nx = -nx; nz = -nz; }
+      const tl = Math.hypot(fx - mx, fz - mz) || 1, facing = (nx * (fx - mx) + nz * (fz - mz)) / tl;
+      return { p, L, dx, dz, nx, nz, facing, score: L * (facing + 0.3) };
+    }).filter((e) => e.L > 30 && e.facing > -0.2).sort((e1, e2) => e2.score - e1.score); // no rows facing away from the runway
+    // walk an edge, placing one stand after another (kind() picks what stands there; null = stop)
+    const row = (e, kind, place) => {
+      for (let s = 6, k = kind(); k && s < e.L - 6;) {
+        const { w, d } = size[k], yaw = Math.atan2(e.nx, e.nz), off = d / 2 + 10;
+        const x = e.p[0] + e.dx * (s + w / 2) + e.nx * off, z = e.p[1] + e.dz * (s + w / 2) + e.nz * off;
+        if (fits(x, z, yaw, w, d)) { used.push({ x, z, r: Math.hypot(w, d) / 2 }); place(k, x, z, yaw, e); k = kind(); s += w + 8; } else s += 6;
+      }
+    };
+    if (military && AC.hangar && area > 20000 && edges[1]) { let h = 0; row(edges[1], () => (h++ < 2 ? 'hangar' : null), (k, x, z, yaw) => {
+      const o = AC.hangar.clone(true); o.position.set(x, 0, z); o.rotation.y = yaw; o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); scene.add(o);
       const c = Math.cos(yaw), sn = Math.sin(yaw); city.addCollider([[-16, -30], [16, -30], [16, 30], [-16, 30]].map(([px, pz]) => [x + px * c + pz * sn, z - px * sn + pz * c]), 10.5);
+    }); }
+    let left = Math.min(10, Math.floor(area / 9000) + 1);
+    for (const e of edges) {
+      if (left <= 0) break;
+      row(e, () => (left > 0 ? choose() : null), (kind, x, z, yaw) => {
+        left--;
+        const mesh = kind === 'airliner' ? new THREE.Mesh(airliner().geo, MAT) : AC[kind].clone(true);
+        mesh.position.set(x, 0, z); mesh.rotation.y = yaw; mesh.rotation.order = 'YXZ'; mesh.traverse((o) => (o.castShadow = true)); scene.add(mesh);
+        out.planes.push({ mesh, home: mesh.position.clone(), kind, thrust: THRUST[kind] || 16 });
+        const { d } = size[kind], L = d + 22; // lead-in line from the taxiway to the nose wheel, and a stop bar
+        mark.box(0.3, 0.02, L, Y, x + e.nx * (L / 2 - d / 2 - 2), 0.07, z + e.nz * (L / 2 - d / 2 - 2), 0, yaw, 0);
+        mark.box(4, 0.02, 0.4, Y, x + e.nx * (d / 2 - 1), 0.07, z + e.nz * (d / 2 - 1), 0, yaw, 0);
+      });
     }
-    const n = Math.min(6, Math.floor(area / 15000) + 1);
-    for (let k = 0, tries = 0; k < n && tries < 60; tries++) {
-      const x = rand(a.x0 + 25, a.x1 - 25), z = rand(a.z0 + 25, a.z1 - 25);
-      if (!pointIn(a.P, x, z)) continue;
-      let mesh, kind = 'airliner';
-      if (pool.length) { let r = rng() * pool.reduce((s2, p) => s2 + p[1], 0); kind = pool.find((p) => (r -= p[1]) <= 0)?.[0] || pool[0][0]; mesh = AC[kind].clone(true); }
-      else { const m = airliner(); mesh = new THREE.Mesh(m.geo, MAT); }
-      mesh.position.set(x, 0, z); mesh.rotation.y = rand(0, 6.28); mesh.rotation.order = 'YXZ'; mesh.traverse((o) => (o.castShadow = true)); scene.add(mesh); k++;
-      out.planes.push({ mesh, home: mesh.position.clone(), kind, thrust: kind === 'scifijet' ? 48 : kind === 'j7' || kind === 'mig33' ? 34 : kind === 'bizjet' ? 22 : kind === 'c17' || kind === 'c18' ? 18 : 16 });
+  }
+  const marks = new THREE.Mesh(mark.build(), MAT); marks.receiveShadow = true; scene.add(marks);
+  // ---- perimeter fence around the airport and the air base: chain link with barbed wire, gates where roads enter ----
+  {
+    const fence = new GeoBuilder(), net = new GeoBuilder(), F = '#8d949a';
+    const onRoad = (x, z) => { for (const s of map.segsNear(x, z)) if (s.ay < 2 && s.by < 2 && s.r.t !== 'footway') { const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)); if (Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) < s.w / 2 + 1.2) return s; } return null; };
+    let gatesMade = 0;
+    for (const a of city.bigAreas.filter((x) => x.k === 'aerodrome')) {
+      const P = a.P;
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i], q = P[(i + 1) % P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.5) continue;
+        const dx = (q[0] - p[0]) / L, dz = (q[1] - p[1]) / L, yaw = Math.atan2(dx, dz);
+        // 2 m samples: fence where there is no road; a run of road samples across the line is a gate
+        let run = null, gap = null;
+        const flush = () => { // a stretch of fence from run.s0 to run.s1
+          if (!run || run.s1 - run.s0 < 0.5) { run = null; return; }
+          for (let s = run.s0; s < run.s1 - 0.01; s += 6) {
+            const e = Math.min(run.s1, s + 6), l = e - s, mx = p[0] + dx * (s + l / 2), mz = p[1] + dz * (s + l / 2);
+            net.box(0.02, 2.1, l, '#9aa3a8', mx, 1.15, mz, 0, yaw, 0);
+            fence.box(0.06, 0.06, l, F, mx, 2.2, mz, 0, yaw, 0);
+            fence.box(0.03, 0.03, l, '#555', mx - dz * 0.25, 2.55, mz + dx * 0.25, 0, yaw, 0); // barbed wire on the outrigger
+            fence.box(0.1, 2.6, 0.1, F, p[0] + dx * s, 1.3, p[1] + dz * s);
+            city.addCollider([[p[0] + dx * s - dz * 0.15, p[1] + dz * s + dx * 0.15], [p[0] + dx * e - dz * 0.15, p[1] + dz * e + dx * 0.15], [p[0] + dx * e + dz * 0.15, p[1] + dz * e - dx * 0.15], [p[0] + dx * s + dz * 0.15, p[1] + dz * s - dx * 0.15]], 2.6);
+          }
+          fence.box(0.1, 2.6, 0.1, F, p[0] + dx * run.s1, 1.3, p[1] + dz * run.s1);
+          run = null;
+        };
+        const gate = () => { // a road crosses here: pillars, a raised boom and a guard post
+          if (!gap) return; const s = gap.seg, rl = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1;
+          if (Math.abs(((s.bx - s.ax) * dx + (s.bz - s.az) * dz) / rl) < 0.75) { // across the fence, not running along it
+            const g0 = gap.s0 - 1, g1 = gap.s1 + 1, nx = -dz, nz = dx;
+            for (const g of [g0, g1]) fence.box(0.6, 3, 0.6, '#d8d2c4', p[0] + dx * g, 1.5, p[1] + dz * g);
+            const bx = p[0] + dx * g0, bz = p[1] + dz * g0, bl = g1 - g0 - 0.6;
+            for (let k = 0; k < bl; k += 1) fence.box(0.12, 0.12, Math.min(1, bl - k), k % 2 ? '#f5f5f5' : '#d92020', bx + dx * (0.3 + k + 0.5) * 0.7, 1.2 + (0.3 + k + 0.5) * 0.7, bz + dz * (0.3 + k + 0.5) * 0.7, -0.79, yaw, 0, 'YXZ'); // boom raised 45°
+            const hx = bx - dx * 3 + nx * 4, hz = bz - dz * 3 + nz * 4;
+            fence.box(2.4, 2.6, 2.4, '#e8e0c8', hx, 1.3, hz); fence.box(2.9, 0.15, 2.9, '#2e5e3a', hx, 2.68, hz); fence.box(1.6, 0.7, 0.05, '#2c3b42', hx, 1.6, hz + 1.21);
+            city.addCollider([[hx - 1.2, hz - 1.2], [hx + 1.2, hz - 1.2], [hx + 1.2, hz + 1.2], [hx - 1.2, hz + 1.2]], 2.6);
+            gatesMade++;
+          }
+          gap = null;
+        };
+        for (let s = 0; s <= L; s += 2) {
+          const x = p[0] + dx * s, z = p[1] + dz * s, seg = onRoad(x, z);
+          if (seg) { flush(); if (gap) gap.s1 = s; else gap = { s0: s, s1: s, seg }; }
+          else { gate(); if (run) run.s1 = s; else run = { s0: s, s1: s }; }
+        }
+        if (run) { run.s1 = L; flush(); } gate();
+      }
     }
+    const fm = new THREE.Mesh(fence.build(), MAT), nm = new THREE.Mesh(net.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.3, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+    scene.add(fm, nm); out.gates = gatesMade;
   }
   // ---- Hajiganj Fort: the real one is in Narayanganj, outside the map; this copy guards the Balu at Demra ----
   if (AC.fort) {

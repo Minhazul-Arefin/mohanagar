@@ -174,6 +174,29 @@ await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18
   if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); aircraft[k] = w; } else aircraft[k] = g; } catch { /* missing */ }
 }));
 if (aircraft.coach) train.setCoach(aircraft.coach); // Bangladesh Railway LHB coaches
+// every aircraft at the air bases in the J-7's matte grey (the MiG-33 was silver, the C-18A white, the C-17 textured)
+const J7_GREY = '#787b7a';
+for (const k of ['mig33', 'c17', 'c18', 'scifijet']) aircraft[k]?.traverse((m) => {
+  if (m.isMesh) for (const mt of [].concat(m.material)) {
+    if (!mt.color || /glass|canopy|flag|pilot|seat|window|exhaust|wheel|tyre|tire/i.test(mt.name) || (mt.transparent && !mt.map)) continue;
+    if (!mt.map && mt.color.getHSL({}, THREE.SRGBColorSpace).l < 0.15) continue; // near-black parts: intakes, nozzles, dark glass stay dark
+    mt.map = null; mt.transparent = false; mt.opacity = 1; mt.color.set(J7_GREY); mt.metalness = 0.15; mt.roughness = 0.85; mt.needsUpdate = true;
+  }
+});
+// the J-7's weapons: four air-to-air missiles on pylons under the wings (fired with the right mouse, see combat.js)
+if (aircraft.j7) {
+  const MW = new THREE.MeshStandardMaterial({ color: '#e4e6e1', roughness: 0.5, metalness: 0.2 }), MD = new THREE.MeshStandardMaterial({ color: '#4a4f52', roughness: 0.6 });
+  const missile = new THREE.Group();
+  missile.add(new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 2.4, 10).rotateX(Math.PI / 2), MW));
+  missile.add(new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.35, 10).rotateX(Math.PI / 2).translate(0, 0, 1.375), MD));
+  for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.32, 0.3), MW); f.position.set(0, 0, -1.0); f.rotation.z = i * Math.PI / 4 * 2 + Math.PI / 4; f.geometry.translate(0, 0.15, 0); missile.add(f); }
+  for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.16, 0.18), MW); f.position.set(0, 0, 0.75); f.rotation.z = i * Math.PI / 2 + Math.PI / 4; f.geometry.translate(0, 0.08, 0); missile.add(f); }
+  const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 1.1), MD);
+  for (const [x, y, z] of [[-2.55, 0.72, -2.4], [2.55, 0.72, -2.4], [-1.75, 0.46, -2.2], [1.75, 0.46, -2.2]]) {
+    const p = pylon.clone(); p.position.set(x, y + 0.13, z); aircraft.j7.add(p);
+    const m = missile.clone(); m.name = 'missile'; m.position.set(x, y, z); aircraft.j7.add(m);
+  }
+}
 const landmarks = createLandmarks(scene, map, city, { aircraft });
 const sector1 = await createSector1(scene, map, city, props);
 const people = new People(scene, map, { count: 110, templates: peopleTemplates });
@@ -372,7 +395,7 @@ combat.onDown = () => {
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (!started || bigmap.open || document.pointerLockElement !== renderer.domElement) return;
   if (e.button === 0) { combat.trigger = true; combat.fire(); }
-  if (e.button === 2) combat.aiming = true;
+  if (e.button === 2) { combat.aiming = true; if (player.mode === 'fly') combat.launch(); }
 });
 addEventListener('mouseup', (e) => { if (e.button === 2) combat.aiming = false; if (e.button === 0) combat.trigger = false; });
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());

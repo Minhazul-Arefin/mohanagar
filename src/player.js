@@ -44,7 +44,8 @@ export class Player {
   }
   look(dx, dy) {
     this.yaw -= dx * 0.0022; this.pitch -= dy * 0.0022;
-    this.pitch = Math.max(this.fp ? -1.4 : -1.2, Math.min(this.fp ? 1.4 : 0.45, this.pitch));
+    const fly = this.mode === 'fly'; // flying: the camera is the aim the nose follows, so it may look up as far as down
+    this.pitch = Math.max(this.fp ? -1.4 : fly ? -0.7 : -1.2, Math.min(this.fp ? 1.4 : fly ? 0.7 : 0.45, this.pitch));
     this.mouseIdle = 0;
   }
 
@@ -265,18 +266,22 @@ export class Player {
 
   // ---------- flying: walk up to an aircraft at the airport and press F ----------
   nearPlane() { return (this.planes || []).find((p) => Math.hypot(p.mesh.position.x - this.pos.x, p.mesh.position.z - this.pos.z) < 14) || null; }
-  board(p) { this.plane = p; p.speed = 0; p.thr = 0; p.pitch = 0; p.roll = 0; p.ground = true; p.yaw = p.mesh.rotation.y; this.mode = 'fly'; this.av.group.visible = false; this.yaw = p.yaw + Math.PI; }
+  board(p) { this.plane = p; p.speed = 0; p.thr = 0; p.pitch = 0; p.roll = 0; p.ground = true; p.yaw = p.mesh.rotation.y; this.mode = 'fly'; this.av.group.visible = false; this.yaw = p.yaw + Math.PI; this.pitch = 0; }
   unboard() { const p = this.plane; this.mode = 'walk'; this.av.group.visible = true; this.pos.set(p.mesh.position.x + Math.cos(p.yaw) * 7, 0.2, p.mesh.position.z - Math.sin(p.yaw) * 7); this.plane = null; }
-  // arcade flight: W/S throttle, A/D bank & turn, ↑/↓ nose up/down; lift off above ~160 km/h
+  // arcade flight: W/S throttle; the nose follows the mouse (where the camera looks); or A/D bank & turn, ↑/↓ nose
+  // up/down (the keys win while held, and the camera follows the plane). Lift off above ~160 km/h
   fly(dt, started) {
     const p = this.plane, m = p.mesh, k = started ? this.keys : {};
     p.thr = Math.max(0, Math.min(1, p.thr + ((k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0)) * dt * 0.6));
     p.speed += (p.thr * (p.thrust || 16) - p.speed * p.speed * 0.0018 - (p.ground && k.KeyS ? 8 : 0)) * dt; p.speed = Math.max(0, p.speed);
     const lift = Math.min(1, Math.max(0, (p.speed - 38) / 20));
-    const pin = (k.ArrowUp ? 1 : 0) - (k.ArrowDown ? 1 : 0);
-    p.pitch += (pin * 0.7 * lift - (p.ground ? p.pitch * 3 : pin ? 0 : p.pitch * 0.5)) * dt; // lets go: eases back to level p.pitch = Math.max(-0.6, Math.min(0.6, p.pitch));
+    const keys = k.KeyA || k.KeyD || k.ArrowUp || k.ArrowDown, clamp1 = (x) => Math.max(-1, Math.min(1, x));
+    const aimYaw = wrap(this.yaw + Math.PI - p.yaw), aimPitch = this.pitch - p.pitch; // mouse aim vs. the nose
+    const pin = keys ? (k.ArrowUp ? 1 : 0) - (k.ArrowDown ? 1 : 0) : clamp1(aimPitch * 3);
+    p.pitch += (pin * 0.7 * lift - (p.ground ? p.pitch * 3 : Math.abs(pin) > 0.05 ? 0 : p.pitch * 0.5)) * dt; // lets go: eases back to level
+    p.pitch = Math.max(-0.6, Math.min(0.6, p.pitch));
     if (!lift) p.pitch = Math.min(p.pitch, 0) * 0.9;
-    const bank = (k.KeyA ? 1 : 0) - (k.KeyD ? 1 : 0);
+    const bank = keys ? (k.KeyA ? 1 : 0) - (k.KeyD ? 1 : 0) : clamp1(aimYaw * 2.2);
     p.roll += ((p.ground ? 0 : bank * 0.7) - p.roll) * Math.min(1, dt * 2);
     p.yaw += (p.ground ? bank * 0.5 * Math.min(1, p.speed / 10) : Math.sin(p.roll) * 0.9) * dt;
     const sink = p.ground ? 0 : (1 - lift) * 9; // too slow: it drops
@@ -290,7 +295,8 @@ export class Player {
     } else if (m.position.y > 1) p.ground = false;
     if (!p.ground && this.city.insideBuilding(m.position.x, m.position.z, m.position.y)) this.crashPlane('💥 You flew into a building!');
     m.rotation.y = p.yaw; m.rotation.x = -p.pitch; m.rotation.z = -p.roll;
-    this.pos.copy(m.position); this.yaw += wrap(p.yaw + Math.PI - this.yaw) * Math.min(1, dt * 2);
+    this.pos.copy(m.position);
+    if (keys) { this.yaw += wrap(p.yaw + Math.PI - this.yaw) * Math.min(1, dt * 2); this.pitch += (p.pitch - this.pitch) * Math.min(1, dt * 2); } // keys: the aim rides along
   }
   crashPlane(msg) { const p = this.plane; p.speed = 0; p.thr = 0; this.shake = 0.8; this.sound.play('shotgun', this.pos.x, this.pos.z); this.flyMsg = msg; this.flyMsgT = 3; p.mesh.position.y = 0; p.ground = true; this.unboard(); }
 
@@ -340,7 +346,7 @@ export class Player {
 
   hint() {
     if (this.flyMsgT > 0) { this.flyMsgT -= 0.3; return this.flyMsg; }
-    if (this.mode === 'fly') { const p = this.plane; return `${{ j7: '🛩️ J-7', mig33: '🛩️ MiG-33', c17: '✈️ C-17', c18: '✈️ C-18A', bizjet: '✈️ Business jet', scifijet: '🚀 SciFi jet', a310: '✈️ A310', dc9: '✈️ DC-9' }[p.kind] || '✈️'} ${Math.round(p.speed * 3.6)} km/h · altitude ${Math.round(p.mesh.position.y)} m · throttle ${Math.round(p.thr * 100)}% · W/S throttle · A/D turn · ↑/↓ nose${p.ground && p.speed < 6 ? ' · F get out' : ''}`; }
+    if (this.mode === 'fly') { const p = this.plane; return `${{ j7: '🛩️ J-7', mig33: '🛩️ MiG-33', c17: '✈️ C-17', c18: '✈️ C-18A', bizjet: '✈️ Business jet', scifijet: '🚀 SciFi jet', a310: '✈️ A310', dc9: '✈️ DC-9' }[p.kind] || '✈️'} ${Math.round(p.speed * 3.6)} km/h · altitude ${Math.round(p.mesh.position.y)} m · throttle ${Math.round(p.thr * 100)}% · W/S throttle · mouse: steer the nose (or A/D, ↑/↓)${p.kind === 'j7' ? ` · left mouse cannon · right mouse missile (${p.mesh.children.filter((c) => c.name === 'missile' && c.visible).length}/4)` : ''}${p.ground && p.speed < 6 ? ' · F get out' : ''}`; }
     if (this.mode === 'walk' && this.nearPlane()) return '✈️ F board the aircraft';
     if (this.edgeT > 0) return '🌊 You have reached the edge of Mohanagar — the rivers ring the city. Turn back!';
     if (this.mode === 'drive') {

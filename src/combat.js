@@ -1,6 +1,7 @@
 // Combat: health & armour, weapons (fists, cricket bat, pistol, shotgun), aiming over the shoulder,
 // hitscan shots with muzzle flash / tracer / impact, mastaan gangs that fight back, and the hospital.
 //   1-4 / mouse wheel: weapon · right mouse: aim · left mouse: fire / swing
+//   flying the J-7: left mouse (hold): cannon · right mouse: missile
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Rig } from './rig.js';
@@ -99,6 +100,72 @@ export class Combat {
     this.people.panic(p.x, p.z, 45);
     this.ui.hud(this);
   }
+  // ---------- the J-7: twin cannon (hold left mouse) and four missiles (right mouse); land to rearm ----------
+  armed(p) { return p && p.kind === 'j7'; }
+  missilesLeft(p) { return p.mesh.children.filter((c) => c.name === 'missile' && c.visible).length; }
+  cannon(p) {
+    this.cd = 0.07;
+    const m = p.mesh; m.updateMatrixWorld();
+    const fwd = new THREE.Vector3(0, 0, 1).transformDirection(m.matrixWorld);
+    for (const sx of [-0.5, 0.5]) {
+      const o = new THREE.Vector3(sx, 0.75, 2.4).applyMatrix4(m.matrixWorld);
+      const d = fwd.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.012)).normalize();
+      let best = 700, who = null, car = null;
+      for (const t of this.targets()) { const tt = hitPerson(o, d, t.x, t.y, t.z, 0.6); if (tt < best) { best = tt; who = t; } }
+      for (const v of this.player.traffic.vehicles) {
+        _v.set(v.pos.x, v.pos.y + 1, v.pos.z).sub(o); const t = _v.dot(d);
+        if (t > 0 && t < best && _v.addScaledVector(d, -t).length() < Math.max(1.3, v.halfW + 0.3)) { best = t; car = v; who = null; }
+      }
+      for (let s = 2; s < best; s += 3) { _v.copy(o).addScaledVector(d, s); if (_v.y < 0 || this.city.insideBuilding(_v.x, _v.z, _v.y)) { best = s; who = car = null; break; } }
+      const end = o.clone().addScaledVector(d, best);
+      if (who) this.damage(who, 60, o.x, o.z);
+      if (car && !car.player) car.slide = { vx: d.x * 5, vz: d.z * 5, spin: (Math.random() - 0.5) * 2 };
+      this.tracer(o, end); if (best < 700) { this.puff(end); this.people.panic(end.x, end.z, 30); }
+      this.flash(o);
+    }
+    this.sound.play('pistol', m.position.x, m.position.z);
+  }
+  launch() {
+    const p = this.player.plane; if (!this.armed(p)) return;
+    const rail = p.mesh.children.find((c) => c.name === 'missile' && c.visible);
+    if (!rail) { this.ui.toast('🚀 No missiles left — land and stop to rearm.', 2); return; }
+    rail.visible = false; p.mesh.updateMatrixWorld();
+    const m = rail.clone(); m.visible = true; rail.getWorldPosition(m.position); p.mesh.getWorldQuaternion(m.quaternion); this.scene.add(m);
+    const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(m.quaternion);
+    (this.missiles ||= []).push({ m, dir, speed: p.speed + 20, life: 7, smoke: 0 });
+    this.sound.play('shotgun', m.position.x, m.position.z);
+  }
+  explode(at) {
+    const f = new THREE.Mesh(this.flashGeo, new THREE.MeshBasicMaterial({ color: '#ffa040', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    f.position.copy(at); f.scale.setScalar(40); this.scene.add(f); this.fx.push({ m: f, t: 0.35, grow: true });
+    for (let i = 0; i < 6; i++) { const s = new THREE.Mesh(this.flashGeo, this.puffMat.clone()); s.material.color.set('#4a4642'); s.position.copy(at).add(new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6)); s.scale.setScalar(25); this.scene.add(s); this.fx.push({ m: s, t: 0.4 + Math.random() * 0.4, grow: true }); }
+    this.sound.play('shotgun', at.x, at.z); this.sound.play('bus', at.x, at.z);
+    for (const t of this.targets()) { const d = Math.hypot(t.x - at.x, t.z - at.z); if (d < 14 && Math.abs(t.y - at.y) < 10) this.damage(t, 200, at.x, at.z); }
+    for (const v of this.player.traffic.vehicles) {
+      const dx = v.pos.x - at.x, dz = v.pos.z - at.z, d = Math.hypot(dx, dz);
+      if (d < 16 && !v.player && Math.abs(v.pos.y - at.y) < 10) { const k = (16 - d) * 1.4 / (d || 1); v.slide = { vx: dx * k, vz: dz * k, spin: (Math.random() - 0.5) * 6 }; v.speed = 0; }
+    }
+    this.people.panic(at.x, at.z, 90);
+    if (this.player.pos.distanceTo(at) < 80) this.player.shake = Math.max(this.player.shake || 0, 0.6);
+  }
+  updateJet(dt) {
+    const P = this.player, p = P.plane;
+    if (P.mode === 'fly' && this.armed(p)) {
+      if (this.trigger && this.cd <= 0) this.cannon(p);
+      if (p.ground && p.speed < 3) for (const c of p.mesh.children) if (c.name === 'missile') c.visible = true; // rearmed on the ground
+    }
+    const M = this.missiles || [];
+    for (let i = M.length - 1; i >= 0; i--) {
+      const s = M[i], pos = s.m.position;
+      s.speed = Math.min(s.speed + 160 * dt, 330); s.life -= dt;
+      pos.addScaledVector(s.dir, s.speed * dt);
+      if ((s.smoke -= dt) <= 0) { s.smoke = 0.025; const q = new THREE.Mesh(this.flashGeo, this.puffMat.clone()); q.position.copy(pos).addScaledVector(s.dir, -1.4); q.scale.setScalar(2.5); this.scene.add(q); this.fx.push({ m: q, t: 0.4, grow: true }); }
+      let hit = s.life <= 0 || pos.y <= 0.3 || this.city.insideBuilding(pos.x, pos.z, pos.y);
+      if (!hit) for (const t of this.targets()) if (Math.hypot(t.x - pos.x, t.z - pos.z) < 2 && pos.y - t.y < 2.2) { hit = true; break; }
+      if (!hit) for (const v of P.traffic.vehicles) if (!v.player && Math.hypot(v.pos.x - pos.x, v.pos.z - pos.z) < v.halfLen + 0.5 && pos.y - v.pos.y < 3) { hit = true; break; }
+      if (hit) { this.explode(pos); this.scene.remove(s.m); M.splice(i, 1); }
+    }
+  }
   // everyone that can be hit: gang members (alive) and pedestrians (standing)
   *targets() {
     for (const e of this.enemies) if (e.hp > 0) yield e;
@@ -166,6 +233,7 @@ export class Combat {
     const P = this.player, p = P.pos;
     this.cd -= dt; this.firing -= dt; this.strike = Math.max(0, this.strike - dt * 4);
     if (this.trigger && WEAPONS[this.weapon].auto) this.fire(); // hold the mouse: automatic fire
+    this.updateJet(dt);
     P.aiming = this.aiming && P.mode === 'walk' && !this.downed;
     P.aimLock = P.mode === 'walk' && (P.aiming || this.firing > 0);
     // the weapon follows the right hand
