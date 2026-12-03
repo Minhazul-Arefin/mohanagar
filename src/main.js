@@ -113,7 +113,9 @@ const VEHICLE_MODELS = [
   ['bike', 'yz450f', ['vehicles/yz450f'], 0, { paint: '#1f4fd1' }], ['bike', 'motorcycle', ['vehicles/motorcycle'], 1],
   ['cycle', 'cycle', ['vehicles/cycle'], 1, { paint: '#2b2b2b' }],
   ['truck', 'decorated', ['vehicles/decotruck'], 1.2], ['truck', 'garbage', ['vehicles/garbagetruck'], 0.3], ['truck', 'service', ['vehicles/rdservtruck'], 0.35], ['truck', 'postvan', ['vehicles/postvan'], 0.35],
-  ['ambulance', 'ambulance', ['vehicles/ambulance'], 1], ['police', 'police', ['vehicles/policesedan'], 1],
+  ['ambulance', 'ambulance', ['vehicles/ambulance'], 1], ['police', 'police', ['vehicles/policesedan'], 0.6],
+  ['police', 'crownvic', ['vehicles/police_crownvic'], 1], ['police', 'explorer', ['vehicles/police_explorer'], 1], ['police', 'raptor', ['vehicles/police_raptor'], 0.7],
+  ['police', 'sesto', ['vehicles/police_sesto'], 0], // the special police car: kept out of traffic, for later
 ];
 const vehicles = {};
 await Promise.all(VEHICLE_MODELS.map(async ([type, name, files, w, o = {}]) => {
@@ -143,14 +145,15 @@ await Promise.all(VEHICLE_MODELS.map(async ([type, name, files, w, o = {}]) => {
   const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
   (vehicles[type] ||= []).push({ scene: root, len: size.z, wid: size.x, w, name });
 }));
-// street and park trees (tools/blender/trees.py), instanced in every tile; base = scale to a typical Dhaka tree
-const TREE_BASE = { rain: 0.8, mango: 0.62, krishnachura: 0.74, debdaru: 0.82, palm_a: 0.95, palm_b: 1, rain_p: 0.8, mango_p: 0.62, krishnachura_p: 0.74 }; // *_p: lighter park versions
+// street and park trees (tools/blender/trees_pack.py): each has light 'name_lo' / 'name_far' versions for distance; base = scale
+const TREE_BASE = { palm_a: 0.95 };
 const trees = await new GLTFLoader().loadAsync('assets/models/nature/trees.glb').then((g) => {
   const o = {};
   for (const n of [...g.scene.children]) {
     n.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) { if (/leaves/.test(mt.name)) Object.assign(mt, { alphaTest: 0.5, transparent: false, side: THREE.DoubleSide }); else mt.side = THREE.FrontSide; } });
-    o[n.name] = { scene: n, base: TREE_BASE[n.name] || 0.75 };
+    o[n.name] = { scene: n, base: TREE_BASE[n.name] || 1 };
   }
+  for (const k in o) { if (o[k + '_lo']) o[k].lo = o[k + '_lo']; if (o[k + '_far']) o[k].far = o[k + '_far']; }
   return o;
 }).catch(() => null);
 const city = createCity(scene, renderer, map, { ...sector1Plan(map), parked: vehicles, trees });
@@ -172,6 +175,7 @@ const bodies = {}; // name -> rigged character (also the outfits sold in the clo
 await Promise.all(PEOPLE.map((n) => new GLTFLoader().loadAsync(`assets/models/people/${n}.glb`).then((g) => { bodies[n] = g.scene; }).catch(() => null)));
 const peopleTemplates = PEOPLE.map((n) => bodies[n]).filter(Boolean);
 const traffic = new Traffic(scene, map, sound, { assets: vehicles, drivers: peopleTemplates });
+traffic.setSignals(city.signals, city.signalAt);
 // props: shop displays, rifles (see CREDITS.md)
 const props = {};
 await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['mannequinA', 'props/mannequin_winter'], ['mannequinB', 'props/mannequin_oracle'], ['mannequinC', 'props/mannequin_sari'], ['atelier', 'props/atelier'], ['minar', 'landmarks/shaheed_minar'], ['plants', 'nature/plants']].map(async ([k, f, rotY]) => {

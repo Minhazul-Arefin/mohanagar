@@ -272,9 +272,9 @@ async function parks(b, scene, map, city, rnd, kit) {
   const trunkM = new THREE.MeshStandardMaterial({ color: '#5a4434', roughness: 0.95 }), crownM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 });
   const GREENS = ['#355f22', '#3f6b2a', '#4a7a2c', '#2d5420', '#567d34'].map((c) => new THREE.Color(c));
   const water = city.bigAreas.filter((a) => a.k === 'water');
-  const wide = !!kit?.trees[0]?.base; // the trees.glb canopies are about twice as wide as the old ones: plant them further apart
+  const wide = !!kit?.models; // the trees.glb canopies are about twice as wide as the old ones: plant them further apart
   for (const [name, la, lo, sp0] of [['Ramna Park', 23.7380, 90.4006, 10], ['Suhrawardy Udyan', 23.7330, 90.3985, 11], ['Osmani Udyan', 23.7300, 90.4080, 10]]) {
-    const spacing = wide ? sp0 * 1.4 : sp0;
+    const spacing = wide ? sp0 * 1.7 : sp0;
     const c = map.toXZ(la, lo);
     const area = city.bigAreas.find((a) => a.k === 'grass' && c.x > a.x0 && c.x < a.x1 && c.z > a.z0 && c.z < a.z1 && inPoly(a.P, c.x, c.z));
     if (!area) continue;
@@ -319,7 +319,12 @@ async function parks(b, scene, map, city, rnd, kit) {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
     if (kit) { // the low-poly plants kit: every tree of the park as instances of the kit's 12 trees, bushes along the walks
       const place = [];
-      for (const list of blocks.values()) for (const [x, z, s] of list) { const t = pick3(rnd, kit.trees); place.push([t, x, z, (t.base || 1) * (0.9 + (s - 0.8) * 0.8)]); }
+      const far = []; // trees.glb trees go to the city's tree sets, which swap in the light versions with distance
+      for (const list of blocks.values()) for (const [x, z, s] of list) {
+        if (kit.models) { const t = pick3(rnd, kit.models); far.push([t, x, z, rnd() * 6.283, t.base * (0.9 + (s - 0.8) * 0.8)]); continue; }
+        const t = pick3(rnd, kit.trees); place.push([t, x, z, (t.base || 1) * (0.9 + (s - 0.8) * 0.8)]);
+      }
+      if (far.length) city.addTrees(far);
       for (const [P0, P1] of paths) {
         const L = Math.hypot(P1[0] - P0[0], P1[1] - P0[1]), dx = (P1[0] - P0[0]) / L, dz = (P1[1] - P0[1]) / L;
         for (let s = 4; s < L - 4; s += 3 + rnd() * 5) for (const e of [-1, 1]) {
@@ -417,14 +422,10 @@ export async function createSector1(scene, map, city, props = {}) {
     }
     if (!kit.trees.length) kit = null;
   }
-  if (props.trees) { // the park trees: rain trees, mango, krishnachura and palms from trees.glb
-    kit ||= { trees: [], bushes: [] }; kit.trees = [];
-    for (const [k, n] of [['rain_p', 3], ['mango_p', 3], ['krishnachura_p', 2], ['palm_a', 1], ['palm_b', 1]]) {
-      const t = props.trees[k]; if (!t) continue;
-      const parts = []; t.scene.traverse((m) => { if (m.isMesh) parts.push(m); }); parts.base = t.base;
-      for (let i = 0; i < n; i++) kit.trees.push(parts);
-    }
-    if (!kit.trees.length) kit = null;
+  if (props.trees) { // the park trees: rain trees, mango, krishnachura, neem, jarul and palms from trees.glb
+    const models = [];
+    for (const [k, n] of [['rain', 3], ['mango', 3], ['krishnachura', 2], ['neem', 2], ['jarul', 1], ['palm_a', 1], ['palm_b', 1]]) for (let i = 0; i < n && props.trees[k]; i++) models.push(props.trees[k]);
+    if (models.length) { kit ||= { trees: [], bushes: [] }; kit.models = models; }
   }
   const trees = await parks(b, scene, map, city, rnd, kit);
   const florists = map.pois.filter((p) => p.a === 'florist' && Math.hypot(p.x + 1430, p.z - 5715) < 80);

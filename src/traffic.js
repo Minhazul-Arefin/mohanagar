@@ -266,6 +266,15 @@ export class Traffic {
     for (const v of this.vehicles) if (v.driver && !keep.has(v)) this.dropDriver(v);
     for (const v of near) if (!v.driver) this.seatDriver(v);
   }
+  // signals: [{ x, z, back, arms: [{ dx, dz, w, ph }] }], state(sig, phase) -> 'r' | 'y' | 'g'
+  setSignals(list, state) {
+    const grid = new Map(), key = (i, j) => i * 100000 + j;
+    for (const S of list) { const k = key(Math.floor(S.x / 100), Math.floor(S.z / 100)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(S); }
+    this.signals = {
+      state,
+      *near(x, z) { const i = Math.floor(x / 100), j = Math.floor(z / 100); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) yield* grid.get(key(i + a, j + b)) || []; },
+    };
+  }
   update(dt, t, player, peds, gates) {
     const V = this.vehicles;
     if ((this.driverT -= dt) <= 0) { this.driverT = 0.5; this.assignDrivers(player); }
@@ -319,6 +328,17 @@ export class Traffic {
         if (tg < target) { target = tg; blocker = p; }
       };
       for (const p of peds) check(p, 0.6);
+      // traffic signals: stop at the line on red (and on amber unless too close to stop)
+      if (this.signals) for (const S of this.signals.near(v.pos.x, v.pos.z)) {
+        const rx = v.pos.x - S.x, rz = v.pos.z - S.z, d = Math.hypot(rx, rz);
+        if (d < S.back - 0.5 || d > S.back + look + 6 || Math.abs(v.pos.y) > 2) continue; // in the junction: clear it
+        let arm = null, best = 0.85;
+        for (const a of S.arms) { const c = (rx * a.dx + rz * a.dz) / d; if (c > best) { best = c; arm = a; } }
+        if (!arm || fx * arm.dx + fz * arm.dz > -0.5) continue; // not on a signalled arm, or driving away
+        const st = this.signals.state(S, arm.ph);
+        if (st === 'g' || (st === 'y' && d - S.back < 6 + v.speed * 0.8)) continue;
+        check({ x: S.x + arm.dx * (S.back - 1), z: S.z + arm.dz * (S.back - 1), y: 0, signal: true }, arm.w / 2 + 1);
+      }
       for (const g of closed) {
         if (Math.hypot(v.pos.x - g.x, v.pos.z - g.z) < 5.5) continue; // already on the crossing: clear it
         for (const s of [-1, 1]) check({ x: g.x + g.rdx * s * 4.5, z: g.z + g.rdz * s * 4.5, y: 0, gate: true }, g.road.w / 2 + 1);

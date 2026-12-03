@@ -75,7 +75,6 @@ function keepRanges(len, cuts, trim) {
 }
 
 const NOWIRE = { push() {} };
-const CityMap_proj = (s, x, z) => { const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)); return Math.hypot(x - s.ax - dx * t, z - s.az - dz * t); };
 export function createCity(scene, renderer, map, opts = {}) {
   const out = { gates: map.crossings, tiles: new Map() };
   // opts.skip: [{x, z, r}] OSM buildings whose centre is here are replaced by hand-made landmarks
@@ -88,7 +87,20 @@ export function createCity(scene, renderer, map, opts = {}) {
   // per-tile build context (one tile is built at a time)
   let ch, wire, pillarAt, cur;
   const wireAt = (x, z) => (ch.inside(x, z) ? wire : NOWIRE);
-  const addCircle = (x, z, r, top = 99) => { if (ch.inside(x, z)) cur.circles.push({ x, z, r, top }); };
+  // height of the flyover deck over (x,z) (pad m beyond its edges; only decks lower than `below`), 0 if none
+  const deckAbove = (x, z, pad = 1.5, below = Infinity) => {
+    let y = 0;
+    for (const g of map.segsNear(x, z)) {
+      if (!g.r.elev) continue;
+      const dx = g.bx - g.ax, dz = g.bz - g.az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - g.ax) * dx + (z - g.az) * dz) / L2));
+      const h = g.ay + (g.by - g.ay) * t;
+      if (h < below && Math.hypot(x - g.ax - dx * t, z - g.az - dz * t) < g.w / 2 + pad) y = Math.max(y, h);
+    }
+    return y;
+  };
+  // ground obstacles stop below the lowest flyover deck over them, so they never block the cars driving on it
+  const lowestDeck = (x, z, pad) => { let y = 0, d; while ((d = deckAbove(x, z, pad, y || Infinity)) > 0.3) y = d; return y; };
+  const addCircle = (x, z, r, top = 99) => { if (!ch.inside(x, z)) return; const d = top > 2 ? lowestDeck(x, z, r) : 0; cur.circles.push({ x, z, r, top: d > 0.3 ? Math.min(top, d - 1.2) : top }); };
   // parked vehicles share a few models per type: drawn as instances, not copied into the tile mesh
   const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _y4 = new THREE.Vector3(0, 1, 0), _p4 = new THREE.Vector3(), _s4 = new THREE.Vector3(1, 1, 1);
   const geoKey = new Map(); // one instancing key per shared geometry (+ material)
@@ -101,16 +113,17 @@ export function createCity(scene, renderer, map, opts = {}) {
   };
   // an imported vehicle model = a few meshes: instance each part
   const partsCache = new Map();
-  const instanceModel = (a, x, y, z, yaw, sc = 1) => {
+  const partsOf = (a) => {
     if (!partsCache.has(a)) { const L = []; a.scene.updateMatrixWorld(true); a.scene.traverse((o) => { if (o.isMesh) L.push({ geo: o.geometry, mat: o.material, m: o.matrixWorld.clone() }); }); partsCache.set(a, L); }
-    for (const p of partsCache.get(a)) instance(p.geo, x, y, z, yaw, p.mat, p.m, sc);
+    return partsCache.get(a);
   };
+  const instanceModel = (a, x, y, z, yaw, sc = 1) => { for (const p of partsOf(a)) instance(p.geo, x, y, z, yaw, p.mat, p.m, sc); };
   const PARKED = opts.parked || {}; // type -> [{ scene, len, wid, w }]
   const TREES = opts.trees || null; // name -> { scene, base }: the tree models (else the old built-in blobs)
   const TREE_MIX = { // Dhaka's roads are lined with debdaru, krishnachura and rain trees; medians get the slim ones and palms
-    road: ['debdaru', 'debdaru', 'krishnachura', 'rain', 'mango', 'palm_a'],
+    road: ['debdaru', 'debdaru', 'krishnachura', 'rain', 'mango', 'neem', 'jarul', 'palm_a'],
     median: ['debdaru', 'debdaru', 'krishnachura', 'palm_a', 'palm_b'],
-    area: ['rain_p', 'mango_p', 'mango_p', 'krishnachura_p', 'debdaru', 'palm_a', 'palm_b'] }; // open ground: the lighter park versions
+    area: ['rain', 'mango', 'mango', 'krishnachura', 'neem', 'jarul', 'debdaru', 'palm_a', 'palm_b'] };
   const parkedModel = (type) => { const L = (PARKED[type] || []).filter((a) => a.w > 0); return L.length ? pick(L) : null; };
 
   // ---------- signs: generic + real names from OSM ----------
@@ -482,8 +495,7 @@ export function createCity(scene, renderer, map, opts = {}) {
           let i = 1; while (i < sp.length - 1 && spc[i] < s0) i++;
           const p = sp[i - 1], q = sp[i], t = (s0 - spc[i - 1]) / ((spc[i] - spc[i - 1]) || 1), n = Ns[i];
           const x = p.x + (q.x - p.x) * t + n[0] * mid, z = p.z + (q.z - p.z) * t + n[1] * mid;
-          const under = [...map.segsNear(x, z)].some((g) => g.r.elev && Math.max(g.ay, g.by) > 2 && CityMap_proj(g, x, z) < g.w / 2 + 4);
-          if (under) continue; // no trees growing into a flyover
+          if (deckAbove(x, z, 4) > 0.3) continue; // no trees growing into a flyover
           if (rng() < 0.8) tree(x, z, rand(0.75, 1.1), 'median');
           else { const pl = ch.b(x, z, 'plain'); for (let k = 0; k < 3; k++) pl.geom(UNIT_ICO, pick(['#3f6b2a', '#4d7c2f', '#5c8a34']), x + rand(-0.5, 0.5), top + 0.35, z + rand(-0.5, 0.5), 0, 0, 0, 0.55, 0.45, 0.55); }
         }
@@ -548,7 +560,7 @@ export function createCity(scene, renderer, map, opts = {}) {
     const n = Math.floor(L / 24) + 1;
     for (let k = 0; k < n; k++) {
       const t = (k + 0.5) / n, x = a.x + (c.x - a.x) * t, z = a.z + (c.z - a.z) * t, y = a.y + (c.y - a.y) * t;
-      if (y < 4.5) continue;
+      if (y < 4.5 || deckAbove(x, z, 1.5, y - 2) > 0.3) continue; // no pillar down through a lower deck
       const key = Math.round(x / 8) + ',' + Math.round(z / 8); if (pillarAt.has(key)) continue; pillarAt.set(key, 1);
       const top = y - depth, yaw = Math.atan2(c.x - a.x, c.z - a.z), R = construction ? 1.1 : 0.85;
       pl.geom(unitCyl(16), conc, x, top / 2, z, 0, 0, 0, R, top, R);
@@ -588,9 +600,10 @@ export function createCity(scene, renderer, map, opts = {}) {
 
   // where: 'road' (pavements), 'median' (dual carriageways), else parks / cantonment / open ground
   function tree(x, z, s = rand(0.8, 1.3), where = 'area') {
+    if (deckAbove(x, z, 4) > 0.3) return; // no trees growing into a flyover
     if (TREES) {
       const k = pick(TREE_MIX[where] || TREE_MIX.area), t = TREES[k];
-      if (t) { instanceModel(t, x, 0, z, rng() * 6.283, t.base * s); addCircle(x, z, 0.3); return; }
+      if (t) { if (ch.inside(x, z)) cur.trees.push([t, x, z, rng() * 6.283, t.base * s]); addCircle(x, z, 0.3); return; }
     }
     const pl = ch.b(x, z, 'plain');
     if (rng() < 0.3) { // coconut palm
@@ -614,6 +627,31 @@ export function createCity(scene, renderer, map, opts = {}) {
       arr.push(px, py, pz, x, y, z); px = x; py = y; pz = z;
     }
   };
+  function* signalsPass() {
+    for (const S of SIG) {
+      if (!ch.inside(S.x, S.z)) continue;
+      for (const a of S.arms) {
+        // the signal stands at the kerb on the left of traffic coming in along this arm (Dhaka drives on the left), facing it
+        const hx = -a.dx, hz = -a.dz, lx = hz, lz = -hx;
+        const x = S.x + a.dx * S.back + lx * (a.w / 2 + 0.9), z = S.z + a.dz * S.back + lz * (a.w / 2 + 0.9);
+        if (deckAbove(x, z, 1) > 0.3 && deckAbove(x, z, 1) < 7) continue;
+        const nr = map.nearestRoad(x, z); if (nr && nr.d < -0.3) continue; // would stand in another road
+        const yaw = Math.atan2(a.dx, a.dz), pl = ch.b(x, z, 'plain');
+        pl.geom(unitCyl(8), '#3b3d40', x, 2.6, z, 0, 0, 0, 0.09, 5.2, 0.09);
+        // mast arm over the outer lane with a second head
+        const mx = x - lx * 2.6, mz = z - lz * 2.6;
+        pl.box(0.08, 0.08, 2.7, '#3b3d40', (x + mx) / 2, 5.1, (z + mz) / 2, 0, Math.atan2(lx, lz), 0);
+        for (const [hx0, hz0, hy] of [[x, z, 3.4], [mx, mz, 4.35]]) {
+          const fx = hx0 + a.dx * 0.2, fz = hz0 + a.dz * 0.2;
+          pl.box(0.36, 1.05, 0.26, '#1d1f21', hx0, hy, hz0, 0, yaw, 0);
+          pl.box(0.5, 1.2, 0.03, '#111', hx0 - a.dx * 0.12, hy, hz0 - a.dz * 0.12, 0, yaw, 0); // back plate
+          [['r', 0.32], ['y', 0], ['g', -0.32]].forEach(([c, dy]) => ch.b(x, z, `sig${S.g}${a.ph}${c}`).box(0.22, 0.22, 0.05, '#fff', fx, hy + dy, fz, 0, yaw, 0));
+        }
+        addCircle(x, z, 0.2);
+      }
+      yield;
+    }
+  }
   function* polesPass(roads) {
     let parked = 0;
   for (const r of roads) {
@@ -630,6 +668,8 @@ export function createCity(scene, renderer, map, opts = {}) {
         const x = p.x + n[0] * off, z = p.z + n[1] * off;
         if (!ch.inside(x, z) && !ch.inside(x + 40, z) && !ch.inside(x - 40, z) && !ch.inside(x, z + 40) && !ch.inside(x, z - 40)) { prev = [x, z]; continue; }
         const nrr = map.nearestRoad(x, z); if (nrr && nrr.d < -0.2) { prev = null; continue; }
+        if (deckAbove(x, z, 2.5) > 0.3) { prev = null; continue; } // no poles (or their wires) through a flyover
+        if (prev && deckAbove((prev[0] + x) / 2, (prev[1] + z) / 2, 1) > 0.3) prev = null;
         const pl = ch.b(x, z, 'plain');
         pl.box(0.26, 9.5, 0.26, '#9b978f', x, 4.75, z);
         pl.box(1.4, 0.12, 0.12, '#6b6660', x, 9, z, 0, Math.atan2(n[0], n[1]), 0);
@@ -660,22 +700,6 @@ export function createCity(scene, renderer, map, opts = {}) {
       }
       // parked rickshaws / CNGs / cars on residential streets
       const busyR = busyAt(pts[0].x, pts[0].z);
-      // rickshaw stands: a row of parked rickshaws just past the junctions of main roads (busy districts)
-      if (busyR && MAJOR.has(r.t) && r.w >= 7) for (const c of cutsFor(r, cum)) {
-        if (rng() < 0.45) continue;
-        const s0 = c + 9; if (s0 > total - 12) continue;
-        let i = 1; while (i < cum.length - 1 && cum[i] < s0) i++;
-        const n = N[i - 1], dirx = pts[i].x - pts[i - 1].x, dirz = pts[i].z - pts[i - 1].z, dl = Math.hypot(dirx, dirz) || 1;
-        const cnt = parkedModel('rickshaw') ? randi(3, 6) : 0;
-        for (let k = 0; k < cnt; k++) {
-          const t = (s0 + k * 1.3 - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), p = lerpPt(pts[i - 1], pts[i], Math.min(1, t));
-          const m = parkedModel('rickshaw'), o = r.w / 2 - m.wid / 2 - 0.3, x = p.x + n[0] * o, z = p.z + n[1] * o;
-          const yaw = Math.atan2(dirx / dl, dirz / dl) + 0.5;
-          instanceModel(m, x, 0.1, z, yaw);
-          if (ch.inside(x, z)) cur.circles.push({ x, z, r: m.wid / 2 + 0.2, top: 2, parked: true, len: m.len, yaw });
-        }
-        yield;
-      }
       if (!MAJOR.has(r.t) && r.w >= 4) for (let s = rand(5, 40); s < total - 5 && parked < (busyR ? 45 : 25); s += busyR ? rand(14, 35) : rand(35, 90)) {
         let i = 1; while (i < cum.length - 1 && cum[i] < s) i++;
         const t = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), p = lerpPt(pts[i - 1], pts[i], t), n = N[i - 1];
@@ -930,6 +954,41 @@ export function createCity(scene, renderer, map, opts = {}) {
     mats.glow.visible = n > 0.05; mats.glow.opacity = n;
   };
   out.setNight(0);
+
+  // ---------- traffic signals at the big junctions ----------
+  // two phases per junction (the arms along one axis, then the crossing ones), two timing groups across the city
+  const SIG_COL = { r: '#ff2a1a', y: '#ffb21a', g: '#2aff6a' }, SIG_OFF = '#2a2522', SIG_T = 30;
+  for (const g of [0, 1]) for (const ph of [0, 1]) for (const c in SIG_COL) mats[`sig${g}${ph}${c}`] = new THREE.MeshBasicMaterial({ color: SIG_OFF, fog: true });
+  const SIG = [];
+  {
+    const arms = new Map();
+    for (const r of map.roads) {
+      if (r.elev || !MAJOR.has(r.t) || r.w < 6) continue;
+      r.nd.forEach((ni, k) => {
+        const n = r.pts[k]; if (n.use < 2 || n.y > 0.3) return;
+        if (!arms.has(ni)) arms.set(ni, []);
+        for (const kk of [k - 1, k + 1]) {
+          if (kk < 0 || kk >= r.pts.length) continue;
+          const q = r.pts[kk], dx = q.x - n.x, dz = q.z - n.z, l = Math.hypot(dx, dz);
+          if (l > 0.5) arms.get(ni).push({ dx: dx / l, dz: dz / l, w: r.w, r });
+        }
+      });
+    }
+    for (const [ni, L] of arms) {
+      if (L.length < 3 || new Set(L.map((a) => a.r)).size < 2 || !L.some((a) => a.w >= 7)) continue;
+      const n = map.nodes[ni];
+      if (SIG.some((q) => Math.hypot(q.x - n.x, q.z - n.z) < 30)) continue; // dual carriageways meet at several nodes
+      if (map.crossings.some((c) => Math.hypot(c.x - n.x, c.z - n.z) < 40)) continue;
+      const ax = Math.atan2(L[0].dx, L[0].dz);
+      const back = Math.max(...L.map((a) => a.w)) / 2 + 3;
+      SIG.push({ x: n.x, z: n.z, g: hash2(n.x, n.z) < 0.5 ? 0 : 1, back, arms: L.map((a) => ({ ...a, ph: Math.abs(Math.sin(Math.atan2(a.dx, a.dz) - ax)) < 0.7 ? 0 : 1 })) });
+    }
+  }
+  out.signals = SIG;
+  // phase light: 'g' 0-12 s, 'y' 12-15 s, 'r' 15-30 s for phase 0; phase 1 the other half
+  const sigState = (t, g, ph) => { const u = (((t + g * 15 - ph * 15) % SIG_T) + SIG_T) % SIG_T; return u < 12 ? 'g' : u < 15 ? 'y' : 'r'; };
+  out.signalAt = (sig, ph) => sigState(sigClock, sig.g, ph);
+  let sigClock = 0;
   const cast = { plain: 1, concrete: 1, f0: 1, f1: 1, f2: 1, f3: 1, f4: 1, veh: 1, lamp: 1 };
   const wireMat = new THREE.LineBasicMaterial({ color: '#161616' });
 
@@ -956,7 +1015,7 @@ export function createCity(scene, renderer, map, opts = {}) {
     const rect = { x0: i * TS, x1: (i + 1) * TS, z0: j * TS, z1: (j + 1) * TS };
     seed(i * 7919 + j * 104729 + 17);
     ch = new Chunks(rect); wire = []; pillarAt = new Map();
-    cur = { i, j, polys: [], circles: [], polyGrid: new Map(), group: new THREE.Group(), inst: new Map() };
+    cur = { i, j, polys: [], circles: [], polyGrid: new Map(), group: new THREE.Group(), inst: new Map(), trees: [] };
     const content = map.tileContent(i, j);
     const roads = [...content.roads];
     cur.step = 'prep';
@@ -968,6 +1027,7 @@ export function createCity(scene, renderer, map, opts = {}) {
     cur.step = 'areas'; yield* areasPass(data.a || []);
     cur.step = 'roads'; yield* roadsPass(roads);
     cur.step = 'poles'; yield* polesPass(roads);
+    cur.step = 'signals'; yield* signalsPass();
     cur.step = 'life'; yield* lifePass(roads);
     cur.step = 'rails'; yield* railsPass([...content.rails]);
     cur.step = 'aero'; yield* aeroPass([...content.aero]);
@@ -990,6 +1050,37 @@ export function createCity(scene, renderer, map, opts = {}) {
     return cur;
   }
 
+  // ---------- trees: one instanced set per model part, refilled around the player every 20 m ----------
+  // full models close by, then the light '_lo' and '_far' versions, none past the fog
+  const TREE_NEAR = 110, TREE_MID = 200, TREE_FAR = 380, treeStatic = [], treeSets = new Map();
+  let treeAt = null;
+  const _tm = new THREE.Matrix4();
+  function packTrees(px, pz) {
+    treeAt = [px, pz];
+    const lists = new Map();
+    const add = (r) => {
+      const d = Math.hypot(r[1] - px, r[2] - pz); if (d > TREE_FAR) return;
+      const t = r[0], m = d < TREE_NEAR ? t : d < TREE_MID ? t.lo || t : t.far || t.lo || t;
+      if (!lists.has(m)) lists.set(m, []); lists.get(m).push(r);
+    };
+    for (const t of out.tiles.values()) for (const r of t.trees || []) add(r);
+    for (const r of treeStatic) add(r);
+    for (const im of treeSets.values()) im.count = 0;
+    for (const [m, L] of lists) for (const p of partsOf(m)) {
+      let im = treeSets.get(p);
+      if (!im || im.instanceMatrix.count < L.length) {
+        if (im) { scene.remove(im); im.dispose(); }
+        im = new THREE.InstancedMesh(p.geo, p.mat, Math.ceil(L.length * 1.5) + 16);
+        im.castShadow = true; im.receiveShadow = true; scene.add(im); treeSets.set(p, im);
+      }
+      L.forEach((r, k) => im.setMatrixAt(k, _tm.compose(_p4.set(r[1], 0, r[2]), _q4.setFromAxisAngle(_y4, r[3]), _s4.set(r[4], r[4], r[4])).multiply(p.m)));
+      im.count = L.length; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+    }
+  }
+  // trees placed outside the tiles (parks): [model, x, z, yaw, scale]
+  out.addTrees = (list) => { treeStatic.push(...list); treeAt = null; };
+  out.treeModels = TREES;
+
   // ---------- streaming: keep tiles around the player built ----------
   const LOAD_R = 650, DROP_R = 950;
   let job = null; // { key, gen } or { key, fetching }
@@ -1003,7 +1094,7 @@ export function createCity(scene, renderer, map, opts = {}) {
     return list.sort((a, b) => a[0] - b[0]);
   }
   function finish(t) {
-    scene.add(t.group);
+    scene.add(t.group); treeAt = null;
     out.tiles.set(tileKey(t.i, t.j), t);
   }
   function drop(px, pz) {
@@ -1013,12 +1104,13 @@ export function createCity(scene, renderer, map, opts = {}) {
       scene.remove(t.group);
       t.group.traverse((o) => { if (o.geometry && o.geometry !== SLEEPER_GEO && !o.userData.shared) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
       for (const c of map.crossings) if (c.booms.length && c.booms[0].parent === t.group) c.booms = [];
-      out.tiles.delete(k);
+      out.tiles.delete(k); treeAt = null;
     }
   }
   // call every frame; spends at most `budget` ms building
   out.stream = (px, pz, budget = 5) => {
     drop(px, pz);
+    if (!treeAt || Math.hypot(px - treeAt[0], pz - treeAt[1]) > 20) packTrees(px, pz);
     const t0 = performance.now();
     while (performance.now() - t0 < budget) {
       if (!job) {
@@ -1126,6 +1218,8 @@ export function createCity(scene, renderer, map, opts = {}) {
     return { y: 0 };
   };
   out.update = (dt, train) => {
+    sigClock += dt;
+    for (const g of [0, 1]) for (const ph of [0, 1]) { const on = sigState(sigClock, g, ph); for (const c in SIG_COL) mats[`sig${g}${ph}${c}`].color.set(c === on ? SIG_COL[c] : SIG_OFF); }
     for (const g of out.gates) {
       g.closed = train.closedAt(g.s);
       g.amt += ((g.closed ? 0 : 1) - g.amt) * Math.min(1, dt * 1.5);
