@@ -107,7 +107,7 @@ await status('Preparing the city…');
 // weight 0 = showroom only (premium); fit = turn / length / paint fixes for models that need them
 const VEHICLE_MODELS = [
   ['cng', 'cng', ['cng_hd', 'cng'], 1], ['cng', 'chennai', ['vehicles/chennai_auto'], 0.3, { rotY: -Math.PI / 2, len: 2.65, paint: '#f2c200' }],
-  ['rickshaw', 'rickshaw', ['rickshaw_hd'], 1],
+  ['rickshaw', 'rickshaw', ['rickshaw_hd'], 1, { len: 2.45 }], // the model is ~12% oversized: real 28" wheels, a saddle a puller can pedal from
   ['car', 'cubara', ['vehicles/cubara'], 1], ['car', 'sport', ['car_sport'], 0, { mirror: true }], ['car', 'liga', ['vehicles/liga'], 0],
   ['bus', 'citybus', ['vehicles/citybus'], 0.7], ['bus', 'schoolbus', ['vehicles/bus'], 0.3],
   ['bike', 'yz450f', ['vehicles/yz450f'], 0, { paint: '#1f4fd1' }], ['bike', 'motorcycle', ['vehicles/motorcycle'], 1],
@@ -143,7 +143,17 @@ await Promise.all(VEHICLE_MODELS.map(async ([type, name, files, w, o = {}]) => {
   const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
   (vehicles[type] ||= []).push({ scene: root, len: size.z, wid: size.x, w, name });
 }));
-const city = createCity(scene, renderer, map, { ...sector1Plan(map), parked: vehicles });
+// street and park trees (tools/blender/trees.py), instanced in every tile; base = scale to a typical Dhaka tree
+const TREE_BASE = { rain: 0.8, mango: 0.62, krishnachura: 0.74, debdaru: 0.82, palm_a: 0.95, palm_b: 1, rain_p: 0.8, mango_p: 0.62, krishnachura_p: 0.74 }; // *_p: lighter park versions
+const trees = await new GLTFLoader().loadAsync('assets/models/nature/trees.glb').then((g) => {
+  const o = {};
+  for (const n of [...g.scene.children]) {
+    n.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) { if (/leaves/.test(mt.name)) Object.assign(mt, { alphaTest: 0.5, transparent: false, side: THREE.DoubleSide }); else mt.side = THREE.FrontSide; } });
+    o[n.name] = { scene: n, base: TREE_BASE[n.name] || 0.75 };
+  }
+  return o;
+}).catch(() => null);
+const city = createCity(scene, renderer, map, { ...sector1Plan(map), parked: vehicles, trees });
 const st = startSpot();
 const SX = +(Q.get('x') ?? st.x), SZ = +(Q.get('z') ?? st.z);
 await city.preload(SX, SZ, 480, (n, total) => status(`Building Dhaka… ${n} / ${total} blocks`));
@@ -228,7 +238,7 @@ if (aircraft.j7) {
   }
 }
 const landmarks = createLandmarks(scene, map, city, { aircraft });
-const sector1 = await createSector1(scene, map, city, props);
+const sector1 = await createSector1(scene, map, city, { ...props, trees });
 const people = new People(scene, map, { count: 110, templates: peopleTemplates });
 const minimap = new Minimap($('minimap'), map, city);
 const labels = map.pois.filter((p) => /marketplace|place_of_worship|school|college|park|playground|police|hospital|community_centre|bus_station/.test(p.a || ''));

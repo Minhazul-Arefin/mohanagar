@@ -93,19 +93,24 @@ export function createCity(scene, renderer, map, opts = {}) {
   const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _y4 = new THREE.Vector3(0, 1, 0), _p4 = new THREE.Vector3(), _s4 = new THREE.Vector3(1, 1, 1);
   const geoKey = new Map(); // one instancing key per shared geometry (+ material)
   const keyOf = (geo, mat) => { const k = geo.uuid + (mat ? (Array.isArray(mat) ? mat.map((m) => m.uuid).join() : mat.uuid) : ''); if (!geoKey.has(k)) geoKey.set(k, { geo, mat }); return geoKey.get(k); };
-  const instance = (geo, x, y, z, yaw, mat = null, local = null) => {
+  const instance = (geo, x, y, z, yaw, mat = null, local = null, sc = 1) => {
     if (!ch.inside(x, z)) return;
     const key = keyOf(geo, mat); if (!cur.inst.has(key)) cur.inst.set(key, []);
-    const m = _m4.compose(_p4.set(x, y, z), _q4.setFromAxisAngle(_y4, yaw), _s4).clone();
+    const m = _m4.compose(_p4.set(x, y, z), _q4.setFromAxisAngle(_y4, yaw), _s4.set(sc, sc, sc)).clone();
     cur.inst.get(key).push(local ? m.multiply(local) : m);
   };
   // an imported vehicle model = a few meshes: instance each part
   const partsCache = new Map();
-  const instanceModel = (a, x, y, z, yaw) => {
+  const instanceModel = (a, x, y, z, yaw, sc = 1) => {
     if (!partsCache.has(a)) { const L = []; a.scene.updateMatrixWorld(true); a.scene.traverse((o) => { if (o.isMesh) L.push({ geo: o.geometry, mat: o.material, m: o.matrixWorld.clone() }); }); partsCache.set(a, L); }
-    for (const p of partsCache.get(a)) instance(p.geo, x, y, z, yaw, p.mat, p.m);
+    for (const p of partsCache.get(a)) instance(p.geo, x, y, z, yaw, p.mat, p.m, sc);
   };
   const PARKED = opts.parked || {}; // type -> [{ scene, len, wid, w }]
+  const TREES = opts.trees || null; // name -> { scene, base }: the tree models (else the old built-in blobs)
+  const TREE_MIX = { // Dhaka's roads are lined with debdaru, krishnachura and rain trees; medians get the slim ones and palms
+    road: ['debdaru', 'debdaru', 'krishnachura', 'rain', 'mango', 'palm_a'],
+    median: ['debdaru', 'debdaru', 'krishnachura', 'palm_a', 'palm_b'],
+    area: ['rain_p', 'mango_p', 'mango_p', 'krishnachura_p', 'debdaru', 'palm_a', 'palm_b'] }; // open ground: the lighter park versions
   const parkedModel = (type) => { const L = (PARKED[type] || []).filter((a) => a.w > 0); return L.length ? pick(L) : null; };
 
   // ---------- signs: generic + real names from OSM ----------
@@ -479,7 +484,7 @@ export function createCity(scene, renderer, map, opts = {}) {
           const x = p.x + (q.x - p.x) * t + n[0] * mid, z = p.z + (q.z - p.z) * t + n[1] * mid;
           const under = [...map.segsNear(x, z)].some((g) => g.r.elev && Math.max(g.ay, g.by) > 2 && CityMap_proj(g, x, z) < g.w / 2 + 4);
           if (under) continue; // no trees growing into a flyover
-          if (rng() < 0.8) tree(x, z, rand(0.75, 1.1));
+          if (rng() < 0.8) tree(x, z, rand(0.75, 1.1), 'median');
           else { const pl = ch.b(x, z, 'plain'); for (let k = 0; k < 3; k++) pl.geom(UNIT_ICO, pick(['#3f6b2a', '#4d7c2f', '#5c8a34']), x + rand(-0.5, 0.5), top + 0.35, z + rand(-0.5, 0.5), 0, 0, 0, 0.55, 0.45, 0.55); }
         }
       }
@@ -581,7 +586,12 @@ export function createCity(scene, renderer, map, opts = {}) {
   }
   }
 
-  function tree(x, z, s = rand(0.8, 1.3)) {
+  // where: 'road' (pavements), 'median' (dual carriageways), else parks / cantonment / open ground
+  function tree(x, z, s = rand(0.8, 1.3), where = 'area') {
+    if (TREES) {
+      const k = pick(TREE_MIX[where] || TREE_MIX.area), t = TREES[k];
+      if (t) { instanceModel(t, x, 0, z, rng() * 6.283, t.base * s); addCircle(x, z, 0.3); return; }
+    }
     const pl = ch.b(x, z, 'plain');
     if (rng() < 0.3) { // coconut palm
       const H = 8 * s, lean = rand(-0.15, 0.15);
@@ -646,7 +656,7 @@ export function createCity(scene, renderer, map, opts = {}) {
         }
         if (rng() < 0.1) catenary(x, 8.6, z, p.x - n[0] * off, 7.5, p.z - n[1] * off, rand(0.5, 1.2));
         prev = [x, z];
-        if (MAJOR.has(r.t) && rng() < 0.2) { const tx = p.x + n[0] * (off + side * 0.2) + (pts[i].x - pts[i - 1].x) * 0.3 / ((cum[i] - cum[i - 1]) || 1) * 10; const tz = p.z + n[1] * (off + side * 0.2); const nt = map.nearestRoad(tx, tz); if (!nt || nt.d > 0.5) tree(tx, tz, rand(0.7, 1)); }
+        if (MAJOR.has(r.t) && rng() < 0.2) { const tx = p.x + n[0] * (off + side * 0.2) + (pts[i].x - pts[i - 1].x) * 0.3 / ((cum[i] - cum[i - 1]) || 1) * 10; const tz = p.z + n[1] * (off + side * 0.2); const nt = map.nearestRoad(tx, tz); if (!nt || nt.d > 0.5) tree(tx, tz, rand(0.7, 1), 'road'); }
       }
       // parked rickshaws / CNGs / cars on residential streets
       const busyR = busyAt(pts[0].x, pts[0].z);

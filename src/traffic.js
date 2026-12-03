@@ -10,6 +10,11 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 // where the driver sits: x (+ = left side), root height, z as a fraction of half the length; wheel = hands forward
 const SEAT = { // only open vehicles show a driver (cars, buses, trucks have tinted windows)
   cng: [0, 0.22, 0.25, 1], rickshaw: [0, 0.42, 0.45, 0], bike: [0, 0.32, -0.05, 0], cycle: [0, 0.3, -0.05, 0] };
+// pedalled vehicles (in rickshaw_hd.glb's own units, scaled with the model): hip joint just above the saddle, crank centre [y, z], crank radius.
+// The rider sits on the saddle and the feet follow the pedals round (two-bone IK), leaning to the handlebar.
+const PEDAL = { rickshaw: { hip: [0, 1.24, -0.07], crank: [0.42, 0.15], r: 0.24, lean: 0.7, grip: [0.2, 1.15, 0.5] } };
+const pedalOf = (v) => (v.mesh.isMesh ? null : PEDAL[v.type]); // the built-in fallback rickshaw has no such saddle
+const _h = new THREE.Vector3(), _k = new THREE.Vector3(), _f = new THREE.Vector3(), _m = new THREE.Matrix4(), _aq = new THREE.Quaternion();
 
 export const VMAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.2, side: THREE.DoubleSide });
 // night lights: one additive mesh per vehicle (lamps + light pool on the road), hidden by day
@@ -206,7 +211,8 @@ export class Traffic {
     const [sx, sy, sz, wheel] = SEAT[v.type] || SEAT.cng;
     // fit the driver in: head below the roof (closed vehicles), seat a little right of centre (right-hand drive)
     const H = (v.boxH ??= new THREE.Box3().setFromObject(v.mesh.children[0]).max.y - v.mesh.position.y);
-    const sc = v.type === 'bus' || v.type === 'truck' || v.type === 'ambulance' ? 1 : v.type === 'car' || v.type === 'police' ? 0.78 : wheel ? 0.88 : 0.95;
+    const P = pedalOf(v);
+    const sc = P ? 1.05 : v.type === 'bus' || v.type === 'truck' || v.type === 'ambulance' ? 1 : v.type === 'car' || v.type === 'police' ? 0.78 : wheel ? 0.88 : 0.95;
     d.root.scale.setScalar(sc);
     d.root.position.set(sx * v.halfW, sy, sz * v.halfLen); d.root.rotation.set(0, 0, 0);
     v.mesh.add(d.root); v.mesh.updateMatrixWorld(true);
@@ -218,6 +224,38 @@ export class Traffic {
     const head = new THREE.Box3().setFromObject(d.root).max.y - v.mesh.position.y;
     const want = wheel ? H * 0.93 : ({ rickshaw: 1.05, bike: 0.85, cycle: 0.95 }[v.type] || 0.9) + 0.88 * sc;
     d.root.position.y += want - head;
+    if (P) { // on the saddle: put the hips on it, lean forward, feet on the pedals
+      d.turn('Spine', ['x', P.lean]); d.turn('Spine1');
+      v.mesh.updateMatrixWorld(true); _m.copy(v.mesh.matrixWorld).invert();
+      d.b.LeftUpLeg.b.getWorldPosition(_h); d.b.RightUpLeg.b.getWorldPosition(_k); _h.add(_k).multiplyScalar(0.5).applyMatrix4(_m);
+      const k = v.mesh.children[0].scale.x;
+      d.root.position.x += P.hip[0] * k - _h.x; d.root.position.y += P.hip[1] * k - _h.y; d.root.position.z += P.hip[2] * k - _h.z;
+      d.root.updateMatrixWorld(true);
+      for (const [side, sx] of [['Left', 1], ['Right', -1]]) { // each arm straight at its grip
+        d.turn(side + 'Arm'); d.turn(side + 'ForeArm', ['x', -0.08]);
+        d.b[side + 'Arm'].b.getWorldPosition(_h).applyMatrix4(_m); d.b[side + 'ForeArm'].b.getWorldPosition(_k).applyMatrix4(_m);
+        _f.set(sx * P.grip[0] * k, P.grip[1] * k, P.grip[2] * k).sub(_h).normalize();
+        d.turn(side + 'Arm', _aq.setFromUnitVectors(_k.sub(_h).normalize(), _f)); d.turn(side + 'ForeArm', ['x', -0.08]);
+      }
+      this.pedal(v, d, v.crank || 0);
+    }
+  }
+  // feet on the pedals at crank angle a (two-bone IK in the side plane; legs that can't reach stretch toward the pedal)
+  pedal(v, d, a) {
+    const P = pedalOf(v); if (!P || !d.b.LeftLeg) return;
+    _m.copy(v.mesh.matrixWorld).invert();
+    const k = v.mesh.children[0].scale.x, cy = P.crank[0] * k, cz = P.crank[1] * k, r = P.r * k;
+    for (const [side, ph] of [['Left', 0], ['Right', Math.PI]]) {
+      d.turn(side + 'UpLeg'); d.turn(side + 'Leg'); // back to rest to measure
+      d.b[side + 'UpLeg'].b.getWorldPosition(_h); d.b[side + 'Leg'].b.getWorldPosition(_k); d.b[side + 'Foot'].b.getWorldPosition(_f);
+      const A = _h.distanceTo(_k), B = _k.distanceTo(_f);
+      _h.applyMatrix4(_m);
+      const ty = cy + Math.cos(a + ph) * r + 0.07, tz = cz + Math.sin(a + ph) * r - 0.04; // ankle sits above the pedal
+      const dy = _h.y - ty, dz = tz - _h.z, D = Math.min(A + B - 0.005, Math.hypot(dy, dz));
+      const hip = Math.atan2(dz, dy) + Math.acos(Math.min(1, (A * A + D * D - B * B) / (2 * A * D)));
+      const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (A * A + B * B - D * D) / (2 * A * B))));
+      d.turn(side + 'UpLeg', ['x', -hip]); d.turn(side + 'Leg', ['x', knee]);
+    }
   }
   seats(type) { return !!SEAT[type]; }
   dropDriver(v) { if (!v.driver) return; v.mesh.remove(v.driver.root); this.driverPool.push(v.driver); v.driver = null; }
@@ -306,6 +344,7 @@ export class Traffic {
       } else if (v.honkCd <= 0 && rng() < dt * 0.015) { this.sound.play(v.horn, v.pos.x, v.pos.z); v.honkCd = rand(4, 10); }
       this.place(v);
       if (v.type === 'rickshaw' || v.type === 'cng') v.mesh.position.y += Math.abs(Math.sin(t * 7 + v.id)) * 0.02 * Math.min(1, v.speed);
+      if (v.driver && v.type === 'rickshaw' && v.speed > 0.1) { v.crank = (v.crank || 0) + v.speed * dt * 1.6; v.mesh.updateMatrixWorld(true); this.pedal(v, v.driver, v.crank); }
     }
   }
   pushOut(p, r) {

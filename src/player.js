@@ -187,6 +187,7 @@ export class Player {
     fx = Math.sin(v.yaw); fz = Math.cos(v.yaw);
     v.vx = fx * vf + fz * vl; v.vz = fz * vf - fx * vl;
     v.fx = fx; v.fz = fz; v.speed = vf;
+    if (this.seated === v && v.type === 'rickshaw' && vf > 0.1) { v.crank = (v.crank || 0) + vf * dt * 1.6; v.mesh.updateMatrixWorld(true); this.traffic.pedal(v, this.rig, v.crank); }
     const ox = v.pos.x, oz = v.pos.z;
     v.pos.x += v.vx * dt; v.pos.z += v.vz * dt;
     // walls / pillars: push out, bounce off, lose speed, spin on glancing hits
