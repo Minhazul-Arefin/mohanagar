@@ -8,6 +8,7 @@ export const LANDMARKS = [
   ['Sadarghat Launch Terminal', 23.7058, 90.4093],
   ['Ahsan Manzil', 23.7086, 90.4061],
   ['Lalbagh Fort', 23.7189, 90.3882],
+  ['Hajiganj Fort (on the Balu, Demra)', 23.7346, 90.4930],
   ['Baitul Mukarram National Mosque', 23.7295, 90.4122],
   ['Shapla Chattar, Motijheel', 23.7266, 90.4216],
   ['Kamalapur Railway Station', 23.7317, 90.4256],

@@ -93,6 +93,11 @@ sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 500 });
 sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.05;
 scene.add(sun, sun.target);
+// headlights of whatever you drive: one real spotlight (lights the road and walls ahead), dark by day.
+// It always stays in the scene, so switching it on doesn't change the light count and recompile every shader.
+const head = new THREE.SpotLight('#fff1d6', 0, 80, 0.55, 0.45, 2); scene.add(head, head.target);
+let nightK = 0;
+const HEAD_I = { cycle: 40, rickshaw: 60, bike: 150, cng: 150 }; // weaker lamps on the small ones; cars, buses, trucks 240
 
 // ---------- world ----------
 await status('Loading Dhaka map…');
@@ -159,12 +164,12 @@ const peopleTemplates = PEOPLE.map((n) => bodies[n]).filter(Boolean);
 const traffic = new Traffic(scene, map, sound, { assets: vehicles, drivers: peopleTemplates });
 // props: shop displays, rifles (see CREDITS.md)
 const props = {};
-await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['mannequinA', 'props/mannequin_winter'], ['mannequinB', 'props/mannequin_oracle'], ['mannequinC', 'props/mannequin_sari'], ['atelier', 'props/atelier']].map(async ([k, f, rotY]) => {
+await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['mannequinA', 'props/mannequin_winter'], ['mannequinB', 'props/mannequin_oracle'], ['mannequinC', 'props/mannequin_sari'], ['atelier', 'props/atelier'], ['minar', 'landmarks/shaheed_minar'], ['plants', 'nature/plants']].map(async ([k, f, rotY]) => {
   try { const g = (await new GLTFLoader().loadAsync(`assets/models/${f}.glb`)).scene; if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); props[k] = w; } else props[k] = g; } catch { /* missing: skip */ }
 }));
 await status('Launching boats at Sadarghat…');
 const aircraft = {};
-await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18'], ['bizjet'], ['scifijet'], ['hangar', 0, 'props/hangar'], ['coach', Math.PI / 2, 'props/coach']].map(async ([k, rotY, path]) => {
+await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18'], ['bizjet'], ['scifijet'], ['hangar', 0, 'props/hangar'], ['coach', Math.PI / 2, 'props/coach'], ['fort', 0, 'landmarks/hajiganj_fort']].map(async ([k, rotY, path]) => {
   try { const g = (await new GLTFLoader().loadAsync(`assets/models/${path || 'aircraft/' + k}.glb`)).scene; if (k === 'hangar') g.traverse((m) => { if (m.isMesh) [].concat(m.material).forEach((mt) => { if (mt.color && mt.color.getHSL({}).l < 0.25) mt.color.set('#8b939b'); }); });
   if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); aircraft[k] = w; } else aircraft[k] = g; } catch { /* missing */ }
 }));
@@ -257,7 +262,7 @@ function setTime(T) {
   sky.visible = T.elev > -5; if (!sky.visible) (scene.background ||= new THREE.Color()).set(T.fog); else scene.background = null;
   city.setNight(T.night);
   bloom.strength = T.bloom; grade.uniforms.uTint.value.setRGB(...T.tint);
-  LIGHT_MAT.visible = T.night > 0.3; LIGHT_MAT.opacity = T.night;
+  LIGHT_MAT.visible = T.night > 0.3; LIGHT_MAT.opacity = T.night; nightK = T.night;
 }
 // ?time=night / evening / morning / 21.5 still works for testing; otherwise the day starts at 9:30
 const START = { morning: 7, day: 10, evening: 17.6, night: 21 };
@@ -449,6 +454,9 @@ function frame() {
   city.stream(player.pos.x, player.pos.z, low ? 3 : 5);
   sound.setListener(player.pos.x, player.pos.z, -Math.sin(player.yaw), -Math.cos(player.yaw));
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);
+  const hv = player.mode === 'drive' && nightK > 0.3 ? player.veh : null;
+  head.intensity = hv ? (HEAD_I[hv.type] ?? 240) * nightK : 0;
+  if (hv) { const p = hv.mesh.position; head.position.set(p.x + hv.fx * hv.halfLen, p.y + 1.1, p.z + hv.fz * hv.halfLen); head.target.position.set(p.x + hv.fx * (hv.halfLen + 22), p.y, p.z + hv.fz * (hv.halfLen + 22)); }
   minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels, dt, nav);
   tickClock(dt);
   if (player.mode === 'fly') scene.fog.far = Math.max(scene.fog.far, 360 + player.pos.y * 8); // see further from the air

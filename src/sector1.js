@@ -149,6 +149,13 @@ function kamalapur(b, add, col, city) {
 }
 
 // ---------- Central Shaheed Minar ----------
+// the downloaded model (assets/models/landmarks/shaheed_minar.glb, faces south) when it loaded, else the hand-made one
+const MINAR_POSTS = [[2.8, -10.6], [5.05, -10.15], [8.95, -8.95], [10.9, -8.1], [14.1, -6.1]]; // frame posts, model metres (x mirrored)
+function minarModel(scene, o, col) {
+  const { x, z } = SITE.minar;
+  o.position.set(x, 0, z); o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); scene.add(o);
+  for (const [px, pz] of MINAR_POSTS) for (const s of [-1, 1]) col(x + s * px, z + pz, 0.5);
+}
 function minar(b, col) {
   const { x, z } = SITE.minar, M = '#f5f4f0', cz = z - 4; // faces south (+z)
   for (let s = 0; s < 3; s++) b.box(64 - s * 6, 0.15, 30 - s * 4, s % 2 ? '#e6e3dc' : '#f0eee8', x, 0.075 + s * 0.15, cz + s);
@@ -256,7 +263,8 @@ function sculptures(b, col) {
 // ---------- parks: dense instanced trees, paths, benches, the Ramna Batamul ----------
 const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
 const segD = (x, z, a, c) => { const dx = c[0] - a[0], dz = c[1] - a[1], L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L)); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); };
-async function parks(b, scene, map, city, rnd) {
+// kit: { trees: [[mesh parts]...], bushes: [...] } from assets/models/nature/plants.glb, or null for the built-in trees
+async function parks(b, scene, map, city, rnd, kit) {
   const out = [];
   const trunkG = new THREE.CylinderGeometry(0.2, 0.32, 1, 6).translate(0, 0.5, 0);
   const crownG = new THREE.IcosahedronGeometry(1, 1);
@@ -307,7 +315,23 @@ async function parks(b, scene, map, city, rnd) {
       city.addColumn(tx, tz, 0.35);
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    for (const list of blocks.values()) {
+    if (kit) { // the low-poly plants kit: every tree of the park as instances of the kit's 12 trees, bushes along the walks
+      const place = [];
+      for (const list of blocks.values()) for (const [x, z, s] of list) place.push([pick3(rnd, kit.trees), x, z, 0.9 + (s - 0.8) * 0.8]);
+      for (const [P0, P1] of paths) {
+        const L = Math.hypot(P1[0] - P0[0], P1[1] - P0[1]), dx = (P1[0] - P0[0]) / L, dz = (P1[1] - P0[1]) / L;
+        for (let s = 4; s < L - 4; s += 3 + rnd() * 5) for (const e of [-1, 1]) {
+          const x = P0[0] + dx * s - dz * e * 2.4, z = P0[1] + dz * s + dx * e * 2.4;
+          if (rnd() < 0.55 && ok(x, z)) place.push([pick3(rnd, kit.bushes), x, z, 0.8 + rnd() * 0.5]);
+        }
+      }
+      const byPlant = new Map(); for (const p of place) { if (!byPlant.has(p[0])) byPlant.set(p[0], []); byPlant.get(p[0]).push(p); }
+      for (const [plant, list] of byPlant) for (const part of plant) {
+        const im = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+        list.forEach(([, x, z, s], i) => { q.setFromAxisAngle(v.set(0, 1, 0), x * 1.7 + z); im.setMatrixAt(i, m4.compose(v.set(x, 0, z), q, sc.set(s, s, s))); });
+        im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); out.push({ m: im, x: c.x, z: c.z });
+      }
+    } else for (const list of blocks.values()) {
       const tr = new THREE.InstancedMesh(trunkG, trunkM, list.length), cr = new THREE.InstancedMesh(crownG, crownM, list.length);
       let cx = 0, cz = 0;
       list.forEach(([x, z, s, g], i) => {
@@ -379,10 +403,19 @@ export async function createSector1(scene, map, city, props = {}) {
   city.signs = [];
   const add = (P, H) => city.addCollider(P, H), col = (x, z, r) => city.addColumn(x, z, r);
   const water = new THREE.Mesh(undefined, WATER);
-  baitul(b, add, city); stadium(b, add); kamalapur(b, add, col, city); minar(b, col); shapla(b, water, add);
+  baitul(b, add, city); stadium(b, add); kamalapur(b, add, col, city); if (props.minar) minarModel(scene, props.minar, col); else minar(b, col); shapla(b, water, add);
   curzon(b, add); sculptures(b, col);
   let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-  const trees = await parks(b, scene, map, city, rnd);
+  let kit = null;
+  if (props.plants) { // split the kit into plants (each a list of mesh parts); leaves as cut-outs so instances needn't be sorted
+    kit = { trees: [], bushes: [] };
+    for (const n of props.plants.children) {
+      const parts = []; n.traverse((m) => { if (!m.isMesh) return; parts.push(m); if (m.material.transparent) Object.assign(m.material, { transparent: false, alphaTest: 0.5, depthWrite: true, side: THREE.DoubleSide }); });
+      if (parts.length) (n.name.startsWith('Tree') ? kit.trees : kit.bushes).push(parts);
+    }
+    if (!kit.trees.length) kit = null;
+  }
+  const trees = await parks(b, scene, map, city, rnd, kit);
   const florists = map.pois.filter((p) => p.a === 'florist' && Math.hypot(p.x + 1430, p.z - 5715) < 80);
   const nFlower = florists.length >= 2 ? stalls(b, map, add, 'flower', florists) : 0;
   const tt = map.toXZ(23.7516, 90.4247), nVeg = stalls(b, map, add, 'veg', [{ x: tt.x - 35, z: tt.z - 20 }, { x: tt.x + 35, z: tt.z + 20 }]);

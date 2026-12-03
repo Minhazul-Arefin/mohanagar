@@ -122,7 +122,7 @@ export class Traffic {
       if (m.asset) { // imported Blender model + procedural crew
         mesh = new THREE.Group();
         mesh.add(m.asset.clone(true));
-        if (m.crew) mesh.add(new THREE.Mesh(crewGeo(type), VMAT));
+        if (m.crew) { const c = new THREE.Mesh(crewGeo(type), VMAT); c.name = 'crew'; mesh.add(c); }
         mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       } else { mesh = new THREE.Mesh(m.geo, VMAT); mesh.castShadow = true; }
       mesh.rotation.order = 'YXZ';

@@ -212,6 +212,22 @@ export function createLandmarks(scene, map, city, opts = {}) {
       out.planes.push({ mesh, home: mesh.position.clone(), kind, thrust: kind === 'scifijet' ? 48 : kind === 'j7' || kind === 'mig33' ? 34 : kind === 'bizjet' ? 22 : kind === 'c17' || kind === 'c18' ? 18 : 16 });
     }
   }
+  // ---- Hajiganj Fort: the real one is in Narayanganj, outside the map; this copy guards the Balu at Demra ----
+  if (AC.fort) {
+    const x = 8452, z = 6008, yaw = -0.723; // open bank, gate turned away from the river
+    const o = AC.fort; o.position.set(x, 0, z); o.rotation.y = yaw; o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); scene.add(o);
+    // courtyard outline (model metres); each wall is a 1.8 m strip outside it, with a gap at the gate
+    const C = [[-35.4, -18.2], [-8.1, -25.8], [20.7, -13.8], [33, 11.9], [32.3, 14.3], [3.6, 21.3], [1.5, 21], [-24.4, 12.8], [-27, 11]];
+    const gate = [6, -19.8], c = Math.cos(yaw), s = Math.sin(yaw), w = ([px, pz]) => [x + px * c + pz * s, z - px * s + pz * c];
+    const wall = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = (b[1] - a[1]) / L * 1.8, nz = -(b[0] - a[0]) / L * 1.8; city.addCollider([a, b, [b[0] + nx, b[1] + nz], [a[0] + nx, a[1] + nz]].map(w), 4.5); };
+    C.forEach((a, i) => {
+      const b = C[(i + 1) % C.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = ((gate[0] - a[0]) * (b[0] - a[0]) + (gate[1] - a[1]) * (b[1] - a[1])) / (L * L);
+      if (t > 0 && t < 1 && Math.hypot(a[0] + t * (b[0] - a[0]) - gate[0], a[1] + t * (b[1] - a[1]) - gate[1]) < 2) {
+        const at = (u) => [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])], g = 3.5 / L;
+        wall(a, at(t - g)); wall(at(t + g), b);
+      } else wall(a, b);
+    });
+  }
   out.update = (dt, t) => {
     for (const b of out.boats) {
       if (b.at) {

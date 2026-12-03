@@ -80,7 +80,7 @@ export class Player {
     v.player = true; v.parked = false; v.passenger = false; v.slide = null;
     if (v.driver) this.traffic.dropDriver(v); // the driver gets out
     v.vx = v.fx * v.speed; v.vz = v.fz * v.speed; v.yawRate = 0;
-    if (v.mesh.isGroup && v.mesh.children[1] && !v.crewOff) { v.mesh.children[1].visible = false; v.crewOff = true; } // driver steps out
+    const crew = v.mesh.getObjectByName('crew'); if (crew && !v.crewOff) { crew.visible = false; v.crewOff = true; } // driver steps out (cars have none: their children[1] is the lights)
     this.veh = v; this.mode = 'drive'; this.av.group.visible = false;
     if (this.rig && this.traffic.seats(v.type)) { this.traffic.placeRig(v, this.rig); this.av.group.visible = true; this.seated = v; } // you sit on bikes, CNGs, rickshaws
     this.yaw = v.yaw + Math.PI; this.pitch = -0.18; this.mouseIdle = 9;
