@@ -576,6 +576,25 @@ function step(dt) {
   people.update(dt, t, player.pos, traffic, city.gates);
   landmarks.update(dt, t);
 }
+// flying: put the gunsight where the nose (and cannon) points 600 m ahead, the aim dot where the mouse steers,
+// and a red box on whatever a missile would lock onto
+const _fv = new THREE.Vector3(), _fp = new THREE.Vector3();
+function onScreen(el, p3) {
+  _fp.copy(p3).project(camera);
+  const vis = _fp.z < 1 && Math.abs(_fp.x) < 1.2 && Math.abs(_fp.y) < 1.2;
+  el.style.display = vis ? 'block' : 'none';
+  if (vis) { el.style.left = ((_fp.x + 1) / 2) * innerWidth + 'px'; el.style.top = ((1 - _fp.y) / 2) * innerHeight + 'px'; }
+}
+function flightHud() {
+  const fly = player.mode === 'fly' && started, pip = $('pipper'), dot = $('aimdot'), box = $('lockbox');
+  if (!fly) { pip.style.display = dot.style.display = box.style.display = 'none'; return; }
+  const m = player.plane.mesh; m.updateMatrixWorld();
+  onScreen(pip, _fv.set(0, 0, 1).transformDirection(m.matrixWorld).multiplyScalar(600).add(m.position));
+  const cp = Math.cos(player.pitch);
+  onScreen(dot, _fv.set(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp).multiplyScalar(600).add(m.position));
+  const L = player.plane.mesh.userData.armed && combat.lock;
+  if (L) { const t = L.v ? L.v.pos : L.t; onScreen(box, _fv.set(t.x, (t.y || 0) + 1, t.z)); } else box.style.display = 'none';
+}
 function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -584,6 +603,7 @@ function frame() {
   combat.update(dt, t);
   if (hurtT > 0 && (hurtT -= dt) <= 0) $('hurt').style.opacity = 0;
   $('cross').style.display = combat.aiming && WEAPONS[combat.weapon].range && player.mode === 'walk' ? 'block' : 'none';
+  flightHud();
   city.stream(player.pos.x, player.pos.z, low ? 3 : 5);
   sound.setListener(player.pos.x, player.pos.z, -Math.sin(player.yaw), -Math.cos(player.yaw));
   sun.position.copy(player.pos).addScaledVector(sunDir, 200); sun.target.position.copy(player.pos);

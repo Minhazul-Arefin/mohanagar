@@ -278,19 +278,22 @@ export class Player {
     const lift = Math.min(1, Math.max(0, (p.speed - 38) / 20));
     const keys = k.KeyA || k.KeyD || k.ArrowUp || k.ArrowDown, clamp1 = (x) => Math.max(-1, Math.min(1, x));
     const aimYaw = wrap(this.yaw + Math.PI - p.yaw), aimPitch = this.pitch - p.pitch; // mouse aim vs. the nose
+    // the nose swings toward the aim at a rate set by how far off it is, so it stops on the aim instead of
+    // overshooting; the bank only shows the turn. Control grows with speed.
+    const auth = Math.min(1, p.speed / 60);
     const pin = keys ? (k.ArrowUp ? 1 : 0) - (k.ArrowDown ? 1 : 0) : clamp1(aimPitch * 3);
-    p.pitch += (pin * 0.7 * lift - (p.ground ? p.pitch * 3 : Math.abs(pin) > 0.05 ? 0 : p.pitch * 0.5)) * dt; // lets go: eases back to level
-    p.pitch = Math.max(-0.6, Math.min(0.6, p.pitch));
+    p.pitch += (pin * 0.8 * lift - (p.ground ? p.pitch * 3 : keys && !pin ? p.pitch * 0.6 : 0)) * dt; // keys let go: eases level
+    p.pitch = Math.max(-0.7, Math.min(0.7, p.pitch));
     if (!lift) p.pitch = Math.min(p.pitch, 0) * 0.9;
-    const bank = keys ? (k.KeyA ? 1 : 0) - (k.KeyD ? 1 : 0) : clamp1(aimYaw * 2.2);
-    p.roll += ((p.ground ? 0 : bank * 0.7) - p.roll) * Math.min(1, dt * 2);
-    p.yaw += (p.ground ? bank * 0.5 * Math.min(1, p.speed / 10) : Math.sin(p.roll) * 0.9) * dt;
+    const turn = keys ? (k.KeyA ? 1 : 0) - (k.KeyD ? 1 : 0) : clamp1(aimYaw * 2.5);
+    p.roll += ((p.ground ? 0 : turn * 0.75) - p.roll) * Math.min(1, dt * 3);
+    p.yaw += (p.ground ? turn * 0.5 * Math.min(1, p.speed / 10) : turn * 0.9 * auth) * dt;
     const sink = p.ground ? 0 : (1 - lift) * 9; // too slow: it drops
     m.position.x += Math.sin(p.yaw) * Math.cos(p.pitch) * p.speed * dt;
     m.position.z += Math.cos(p.yaw) * Math.cos(p.pitch) * p.speed * dt;
     m.position.y += (Math.sin(p.pitch) * p.speed - sink) * dt;
     if (m.position.y <= 0) {
-      const hard = !p.ground && (p.pitch < -0.25 || sink > 6 || Math.abs(p.roll) > 0.4);
+      const hard = !p.ground && (p.pitch < -0.25 || sink > 6 || Math.abs(p.roll) > 0.55);
       m.position.y = 0; p.ground = true; p.pitch = Math.max(0, p.pitch);
       if (hard) this.crashPlane('💥 Hard landing!');
     } else if (m.position.y > 1) p.ground = false;

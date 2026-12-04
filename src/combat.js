@@ -16,7 +16,7 @@ export const WEAPONS = {
 };
 export const ORDER = ['fists', 'bat', 'pistol', 'shotgun', 'ak12', 'ak47'];
 const GANG = ['male_47', 'male_50', 'male_53', 'male_54', 'male_55', 'male_49'];
-const _v = new THREE.Vector3(), _d = new THREE.Vector3();
+const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1);
 
 // distance along a ray to a standing person (vertical capsule), or Infinity
 function hitPerson(o, d, x, y0, z, r = 0.38, h = 1.75) {
@@ -132,7 +132,8 @@ export class Combat {
     rail.visible = false; p.mesh.updateMatrixWorld();
     const m = rail.clone(); m.visible = true; rail.getWorldPosition(m.position); p.mesh.getWorldQuaternion(m.quaternion); this.scene.add(m);
     const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(m.quaternion);
-    (this.missiles ||= []).push({ m, dir, speed: p.speed + 20, life: 7, smoke: 0 });
+    (this.missiles ||= []).push({ m, dir, speed: p.speed + 20, life: 7, smoke: 0, target: this.lock }); // homes on what the sight had locked
+    if (this.lock) this.ui.toast('🎯 Missile locked on', 1.2);
     this.sound.play('shotgun', m.position.x, m.position.z);
   }
   explode(at) {
@@ -150,14 +151,27 @@ export class Combat {
   }
   updateJet(dt) {
     const P = this.player, p = P.plane;
+    this.lock = null;
     if (P.mode === 'fly' && this.armed(p)) {
       if (this.trigger && this.cd <= 0) this.cannon(p);
+      // missile lock: the vehicle or person closest to the nose line, within 11° and 1.5 km
+      const m = p.mesh; m.updateMatrixWorld(); const f = _v.set(0, 0, 1).transformDirection(m.matrixWorld).clone(), o = m.position;
+      let best = 0.19;
+      const consider = (t, x, y, z) => { const dx = x - o.x, dy = y - o.y, dz = z - o.z, d = Math.hypot(dx, dy, dz); if (d < 40 || d > 1500) return; const a = Math.acos(Math.min(1, (dx * f.x + dy * f.y + dz * f.z) / d)); if (a < best) { best = a; this.lock = t; } };
+      for (const v of P.traffic.vehicles) if (!v.player) consider({ v }, v.pos.x, v.pos.y + 1, v.pos.z);
+      for (const t of this.targets()) consider({ t }, t.x, (t.y || 0) + 1, t.z);
       if (p.ground && p.speed < 3) for (const c of p.mesh.children) if (c.name === 'missile') c.visible = true; // rearmed on the ground
     }
     const M = this.missiles || [];
     for (let i = M.length - 1; i >= 0; i--) {
       const s = M[i], pos = s.m.position;
       s.speed = Math.min(s.speed + 160 * dt, 330); s.life -= dt;
+      if (s.target) { // steer toward the locked target (up to ~3 rad/s)
+        const tp = s.target.v ? s.target.v.pos : s.target.t, tx = tp.x, ty = (tp.y || 0) + 1, tz = tp.z;
+        _v.set(tx - pos.x, ty - pos.y, tz - pos.z).normalize();
+        s.dir.lerp(_v, Math.min(1, dt * 3)).normalize();
+        s.m.quaternion.setFromUnitVectors(_z, s.dir);
+      }
       pos.addScaledVector(s.dir, s.speed * dt);
       if ((s.smoke -= dt) <= 0) { s.smoke = 0.025; const q = new THREE.Mesh(this.flashGeo, this.puffMat.clone()); q.position.copy(pos).addScaledVector(s.dir, -1.4); q.scale.setScalar(2.5); this.scene.add(q); this.fx.push({ m: q, t: 0.4, grow: true }); }
       let hit = s.life <= 0 || pos.y <= 0.3 || this.city.insideBuilding(pos.x, pos.z, pos.y);
