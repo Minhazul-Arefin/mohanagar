@@ -14,13 +14,6 @@ la.archive_entry_filetype.argtypes = [ctypes.c_void_p]; la.archive_entry_filetyp
 def usage(msg):
     print(msg)
     print('usage: python3 -I tools/unrar.py ARCHIVE.rar OUT_FOLDER   (put a real file path in place of ARCHIVE.rar)')
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    found = []
-    for d in (here, os.path.join(here, 'assets', 'incoming'), os.path.expanduser('~/Downloads')):
-        if os.path.isdir(d): found += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.lower().endswith(('.rar', '.7z'))]
-    if found:
-        print('RAR / 7z files found:')
-        for f in found: print('  ' + f)
     sys.exit(1)
 if len(sys.argv) < 3: usage('Need two things: the archive and a folder to put its files in.')
 src, dst = sys.argv[1], os.path.realpath(sys.argv[2])
