@@ -263,15 +263,15 @@ export function createLandmarks(scene, map, city, opts = {}) {
         mark.box(4, 0.02, 0.4, Y, x + e.nx * (d / 2 - 1), 0.07, z + e.nz * (d / 2 - 1), 0, yaw, 0);
       });
     }
-    // helicopters on their own pads (parked, not flown): Merlins and MH-6 Little Birds, each on a painted H
+    // helicopters on their own pads: Merlins and MH-6 Little Birds, each on a painted H (fly them: walk up, F)
     if (military && !out.helis) { // one helicopter line, on the first military apron
       const H = ['merlin', 'mh6', 'mh6', 'merlin'].filter((k) => AC[k]); let hk = 0;
       for (const e of edges) {
         if (hk >= H.length) break;
         row(e, () => (hk < H.length ? H[hk] : null), (kind, x, z, yaw) => {
           hk++; out.helis = (out.helis || 0) + 1;
-          const mesh = AC[kind].clone(true); mesh.position.set(x, 0, z); mesh.rotation.y = yaw; mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; }); scene.add(mesh);
-          city.addColumn(x, z, kind === 'merlin' ? 3.2 : 1.6);
+          const mesh = AC[kind].clone(true); mesh.position.set(x, 0, z); mesh.rotation.y = yaw; mesh.rotation.order = 'YXZ'; mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; }); scene.add(mesh);
+          out.planes.push({ mesh, home: mesh.position.clone(), kind, heli: true, thrust: 0 }); // flyable: walk up and press F
           const c = Math.cos(yaw), sn = Math.sin(yaw), W2 = '#f4f4f0', at = (px, pz) => [x + px * c + pz * sn, z - px * sn + pz * c];
           for (const px of [-1.6, 1.6]) { const [qx, qz] = at(px, 0); mark.box(0.5, 0.02, 4.5, W2, qx, 0.08, qz, 0, yaw, 0); }
           { const [qx, qz] = at(0, 0); mark.box(3.2, 0.02, 0.5, W2, qx, 0.08, qz, 0, yaw, 0); }

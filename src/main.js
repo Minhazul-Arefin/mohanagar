@@ -200,20 +200,20 @@ aircraft.barricades?.traverse((m) => { if (m.isMesh) for (const mt of [].concat(
 aircraft.s350?.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) if (!/vitre/i.test(mt.name)) Object.assign(mt, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0 }); });
 // Dhaka Metro Rail (MRT Line 6): stations on the viaduct and three trains (tools/blender/metro.py)
 const metro = new Metro(scene, map, await new GLTFLoader().loadAsync('assets/models/vehicles/metro.glb').then((g) => g.scene).catch(() => null));
-// every aircraft at the air bases in the J-7's camouflage: Bangladesh Air Force air-superiority grey, light grey with
-// soft darker mottles and faint panel lines (tones measured from the J-7's own texture). The other models have their
-// own UV layouts, so the pattern is projected from each one's shape (onto a second UV set: their own textures stay).
+// Bangladesh Air Force colours (looked up: BAF fighters fly in blue schemes, the MiG-29 in multi-tone blue, the F-7 in
+// light blue; transports in medium grey). The MiG gets a tiling multi-tone blue camouflage; the J-7 its own texture
+// tinted blue. The other models have their own UV layouts, so the pattern is projected from each one's shape (uv1).
 const CAMO = (() => {
   const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d');
   let sd = 9; const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-  x.fillStyle = '#8f9696'; x.fillRect(0, 0, N, N);
+  x.fillStyle = '#8ea3b9'; x.fillRect(0, 0, N, N);
   const blob = (cx, cy, R, rgb, a) => { for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) { // drawn 9 times so it tiles
     const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, R); g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.6, `rgba(${rgb},${a * 0.6})`); g.addColorStop(1, `rgba(${rgb},0)`);
     x.fillStyle = g; x.fillRect(cx + ox - R, cy + oy - R, 2 * R, 2 * R); } };
-  for (let i = 0; i < 70; i++) blob(r() * N, r() * N, 30 + r() * 70, '112,120,117', 0.5);  // mid grey clouds
-  for (let i = 0; i < 40; i++) blob(r() * N, r() * N, 18 + r() * 45, '94,93,94', 0.45);   // dark mottles
-  for (let i = 0; i < 45; i++) blob(r() * N, r() * N, 15 + r() * 40, '158,165,166', 0.35); // light patches
-  x.strokeStyle = 'rgba(55,58,58,0.28)'; x.lineWidth = 1; // panel lines
+  for (let i = 0; i < 70; i++) blob(r() * N, r() * N, 30 + r() * 70, '108,131,158', 0.55); // mid blue clouds
+  for (let i = 0; i < 40; i++) blob(r() * N, r() * N, 18 + r() * 45, '82,102,130', 0.5);   // dark blue mottles
+  for (let i = 0; i < 45; i++) blob(r() * N, r() * N, 15 + r() * 40, '178,194,210', 0.4); // light blue-grey patches
+  x.strokeStyle = 'rgba(40,50,62,0.28)'; x.lineWidth = 1; // panel lines
   for (let k = 0; k < N; k += 64) { x.beginPath(); x.moveTo(k + 0.5, 0); x.lineTo(k + 0.5, N); x.stroke(); }
   for (let k = 32; k < N; k += 128) { x.beginPath(); x.moveTo(0, k + 0.5); x.lineTo(N, k + 0.5); x.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.channel = 1; t.anisotropy = 4; return t;
@@ -230,15 +230,60 @@ function camoUV(mesh) { // uv1 from position: each vertex projected along its no
   }
   g.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
 }
-for (const k of ['mig33', 'c17', 'c18']) aircraft[k]?.traverse((m) => { // the SciFi jet keeps its own white, black and orange
-  if (!m.isMesh) return; let painted = false;
-  for (const mt of [].concat(m.material)) {
-    if (!mt.color || /glass|canopy|flag|pilot|seat|window|exhaust|wheel|tyre|tire/i.test(mt.name) || (mt.transparent && !mt.map)) continue;
-    if (!mt.map && mt.color.getHSL({}, THREE.SRGBColorSpace).l < 0.15) continue; // near-black parts: intakes, nozzles, dark glass stay dark
-    mt.map = CAMO; mt.transparent = false; mt.opacity = 1; mt.color.set('#ffffff'); mt.metalness = 0.05; mt.roughness = 0.85; mt.needsUpdate = true; painted = true;
+const GLASS = /glass|canopy|window|vitre|windscreen|screen|lens/i;
+const MILITARY_AC = ['j7', 'mig33', 'su57', 'sol74', 'nemesis', 'scifijet', 'c17', 'c18', 'merlin', 'mh6'];
+// solid aircraft: several models came with their bodies set to blend (see-through, e.g. the Su-57 and C-17) or one-sided
+for (const k of [...MILITARY_AC, 'a310', 'dc9', 'bizjet']) aircraft[k]?.traverse((m) => {
+  if (m.isMesh) for (const mt of [].concat(m.material)) {
+    if (GLASS.test(mt.name)) continue;
+    Object.assign(mt, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0, alphaMap: null, side: THREE.DoubleSide }); mt.needsUpdate = true;
   }
+});
+// paint: MiG in BAF multi-tone blue camouflage, J-7 tinted BAF light blue, transports in medium grey
+const paintable = (mt) => mt.color && !GLASS.test(mt.name) && !/flag|pilot|seat|exhaust|wheel|tyre|tire|roundel/i.test(mt.name) && (mt.map || mt.color.getHSL({}, THREE.SRGBColorSpace).l >= 0.15);
+aircraft.mig33?.traverse((m) => {
+  if (!m.isMesh) return; let painted = false;
+  for (const mt of [].concat(m.material)) if (paintable(mt)) { mt.map = CAMO; mt.color.set('#ffffff'); mt.metalness = 0.05; mt.roughness = 0.8; mt.needsUpdate = true; painted = true; }
   if (painted) camoUV(m);
 });
+aircraft.j7?.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) if (paintable(mt)) mt.color.set(mt.map ? '#a9c0d8' : '#7f9ab6'); });
+for (const k of ['c17', 'c18']) aircraft[k]?.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) if (paintable(mt)) { mt.map = null; mt.color.set('#8d9396'); mt.metalness = 0.1; mt.roughness = 0.75; mt.needsUpdate = true; } });
+// the BAF roundel (a red disc on a green one, half its size) on both sides of the tail fin of every military aircraft.
+// The fin is found by casting rays from each side at the rear upper part: the side-facing hits that line up with the
+// highest one are the fin; the roundel goes at their middle, sized to the fin.
+{
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(128, 128, 127, 0, 6.2832); g.fill();
+  g.fillStyle = '#006a4e'; g.beginPath(); g.arc(128, 128, 118, 0, 6.2832); g.fill();
+  g.fillStyle = '#f42a41'; g.beginPath(); g.arc(128, 128, 59, 0, 6.2832); g.fill();
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const RM = new THREE.MeshStandardMaterial({ name: 'roundel', map: tex, transparent: true, alphaTest: 0.5, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4 });
+  const ray = new THREE.Raycaster(), o = new THREE.Vector3(), d = new THREE.Vector3(), nrm = new THREE.Vector3();
+  for (const k of MILITARY_AC) {
+    const model = aircraft[k]; if (!model) continue;
+    model.updateMatrixWorld(true);
+    const meshes = []; model.traverse((m) => { if (m.isMesh && !m.name.includes('missile')) meshes.push(m); });
+    const box = new THREE.Box3().setFromObject(model), L = box.max.z - box.min.z, H = box.max.y - box.min.y;
+    for (const sd of [1, -1]) {
+      const hits = [];
+      for (let z = box.min.z; z < box.min.z + L * 0.38; z += L / 70) for (let y = box.max.y; y > box.min.y + H * 0.3; y -= H / 50) {
+        ray.set(o.set(sd * (Math.abs(box.max.x) + Math.abs(box.min.x) + 5), y, z), d.set(-sd, 0, 0));
+        const h = ray.intersectObjects(meshes, false)[0]; if (!h || !h.face) continue;
+        nrm.copy(h.face.normal).transformDirection(h.object.matrixWorld); if (Math.abs(nrm.x) < 0.6) continue;
+        hits.push(h.point.clone());
+      }
+      if (!hits.length) continue;
+      const top = hits.reduce((a, b) => (b.y > a.y ? b : a));
+      const fin = hits.filter((p) => Math.abs(p.x - top.x) < Math.max(0.35, L * 0.02));
+      const span = Math.max(...fin.map((p) => p.y)) - Math.min(...fin.map((p) => p.y));
+      const cnt = fin.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(fin.length);
+      const r = Math.max(0.22, L * 0.025, Math.min(1.4, span * 0.3));
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 32), RM); disc.name = 'roundel';
+      disc.position.copy(cnt).add(d.set(sd * 0.04, 0, 0)); disc.rotation.y = sd * Math.PI / 2;
+      model.worldToLocal(disc.position); model.add(disc);
+    }
+  }
+}
 // weapons for every military aircraft: air-to-air missiles on pylons under the wings (right mouse) and a twin cannon
 // in the nose (left mouse), see combat.js. The J-7's points are hand-placed; the others are found by casting rays
 // at each model's underside, since every model is shaped differently.
@@ -259,13 +304,14 @@ for (const k of ['mig33', 'c17', 'c18']) aircraft[k]?.traverse((m) => { // the S
   };
   if (aircraft.j7) hang(aircraft.j7, [[-2.55, 0.72, -2.4], [2.55, 0.72, -2.4], [-1.75, 0.46, -2.2], [1.75, 0.46, -2.2]], [[-0.5, 0.75, 2.4], [0.5, 0.75, 2.4]]);
   const ray = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0), down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
-  for (const k of ['mig33', 'scifijet', 'c17', 'c18', 'su57', 'sol74', 'nemesis']) {
+  for (const k of ['mig33', 'scifijet', 'c17', 'c18', 'su57', 'sol74', 'nemesis', 'merlin', 'mh6']) {
+    const heli = k === 'merlin' || k === 'mh6'; // helicopters: a nose gun, no wings to hang missiles from
     const model = aircraft[k]; if (!model) continue;
     model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model), hx = (box.max.x - box.min.x) / 2, cx = (box.max.x + box.min.x) / 2;
     const under = (x, z) => { ray.set(o.set(x, box.min.y - 5, z), up); const h = ray.intersectObject(model, true)[0]; return h ? h.point.y : null; };
     const pts = [];
-    for (const f of [0.3, 0.55]) for (const sd of [-1, 1]) {
+    if (!heli) for (const f of [0.3, 0.55]) for (const sd of [-1, 1]) {
       const x = cx + sd * f * hx, hits = [];
       for (let z = box.min.z; z <= box.max.z; z += 0.25) { const y = under(x, z); if (y !== null) hits.push([z, y]); }
       if (hits.length < 3) continue;
