@@ -601,6 +601,7 @@ export function createCity(scene, renderer, map, opts = {}) {
   // where: 'road' (pavements), 'median' (dual carriageways), else parks / cantonment / open ground
   function tree(x, z, s = rand(0.8, 1.3), where = 'area') {
     if (deckAbove(x, z, 4) > 0.3 || nearFOB(x, z, 22)) return; // no trees growing into a flyover or an overbridge
+    if (AIRFIELDS.some((a) => x > a.x0 && x < a.x1 && z > a.z0 && z < a.z1 && pointIn(a.P, x, z))) return; // none on airfields (runways, taxiways, aprons)
     if (TREES) {
       const k = pick(TREE_MIX[where] || TREE_MIX.area), t = TREES[k];
       if (t) { if (ch.inside(x, z)) cur.trees.push([t, x, z, rng() * 6.283, t.base * s]); addCircle(x, z, 0.3); return; }
@@ -912,7 +913,7 @@ export function createCity(scene, renderer, map, opts = {}) {
   function* scatterPass() {
     const r = ch.r;
     for (const a of bigAreas) {
-      if (!(a.k === 'military' || a.k === 'grass' || a.k === 'aerodrome')) continue;
+      if (!(a.k === 'military' || a.k === 'grass')) continue; // (not airfields: their grass is kept clear)
       if (a.x1 < r.x0 || a.x0 > r.x1 || a.z1 < r.z0 || a.z0 > r.z1) continue;
       const n = a.k === 'military' ? 60 : a.k === 'grass' ? 25 : 10;
       for (let k = 0; k < n; k++) {
@@ -920,7 +921,6 @@ export function createCity(scene, renderer, map, opts = {}) {
         if (!pointIn(a.P, x, z)) continue;
         const nr = map.nearestRoad(x, z); if (nr && nr.d < 3) continue;
         if (insideBuilding(x, z, 0)) continue;
-        if (a.k === 'aerodrome' && rng() < 0.7) continue;
         tree(x, z);
       }
       yield;
@@ -934,6 +934,7 @@ export function createCity(scene, renderer, map, opts = {}) {
     return { k: a.k, P, holes: (a.h || []).map(ring), x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
   });
   out.bigAreas = bigAreas;
+  const AIRFIELDS = bigAreas.filter((a) => a.k === 'aerodrome');
 
   // ---------- materials ----------
   const tex = T.facadeTextures(renderer);

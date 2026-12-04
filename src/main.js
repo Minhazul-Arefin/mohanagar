@@ -603,6 +603,7 @@ function frame() {
   step(dt);
   player.update(dt, started && !bigmap.open && !travelling && !shops.open && !combat.downed);
   combat.update(dt, t);
+  sky.position.copy(camera.position); // the sky box is 5 km across: keep it around the camera, or away from the map's middle you see past it
   if (hurtT > 0 && (hurtT -= dt) <= 0) $('hurt').style.opacity = 0;
   $('cross').style.display = combat.aiming && WEAPONS[combat.weapon].range && player.mode === 'walk' ? 'block' : 'none';
   flightHud();
@@ -614,7 +615,7 @@ function frame() {
   if (hv) { const p = hv.mesh.position; head.position.set(p.x + hv.fx * hv.halfLen, p.y + 1.1, p.z + hv.fz * hv.halfLen); head.target.position.set(p.x + hv.fx * (hv.halfLen + 22), p.y, p.z + hv.fz * (hv.halfLen + 22)); }
   minimap.draw(player.pos.x, player.pos.z, player.yaw, traffic, train, labels, dt, nav);
   tickClock(dt);
-  if (player.mode === 'fly') scene.fog.far = Math.max(scene.fog.far, 360 + player.pos.y * 8); // see further from the air
+  if (player.mode === 'fly') scene.fog.far = Math.min(camera.far * 0.95, Math.max(scene.fog.far, 360 + player.pos.y * 8)); // see further from the air, fading out before the view ends
   missions.update(dt, t, player);
   shops.update(t);
   sector1.update(player.pos.x, player.pos.z);
