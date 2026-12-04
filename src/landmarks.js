@@ -299,7 +299,7 @@ export function createLandmarks(scene, map, city, opts = {}) {
     }
     out.archBridges = city.archBridges.length;
   }
-  // ---- Dhaka Cantonment: a battery of S-350 air-defence launchers on open ground, clear of roads and buildings ----
+  // ---- Dhaka Cantonment: a battery of S-350 air-defence launchers and two Flak 88s on open ground, clear of roads and buildings ----
   (async () => {
     const ab = (map.bases || []).find((b) => b.kind === 'army'), M = AC.s350; if (!ab || !M) return;
     const tiles = new Map(), TS = map.TILE;
@@ -315,6 +315,13 @@ export function createLandmarks(scene, map, city, opts = {}) {
       for (const [px, pz] of row) {
         const m = M.clone(true); m.position.set(px, 0, pz); m.rotation.y = yaw; m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(m);
         const c = Math.cos(yaw), sn = Math.sin(yaw); city.addCollider([[-1.6, -6.6], [1.6, -6.6], [1.6, 6.6], [-1.6, 6.6]].map(([qx, qz]) => [px + qx * c + qz * sn, pz - qx * sn + qz * c]), 3.5);
+      }
+      // two Flak 88 anti-aircraft guns guarding the battery, one each side of the row
+      let guns = 0;
+      if (AC.flak88) for (const [k, px, pz] of [[-1, x - Math.sin(yaw) * -20, z - Math.cos(yaw) * -20], [1, x - Math.sin(yaw) * 20, z - Math.cos(yaw) * 20], [-1, x + Math.cos(yaw) * -26, z - Math.sin(yaw) * -26], [1, x + Math.cos(yaw) * 26, z - Math.sin(yaw) * 26]]) {
+        if (guns >= 2 || !(await clear(px, pz))) continue; guns++;
+        const g = AC.flak88.clone(true); g.position.set(px, 0, pz); g.rotation.y = yaw + k * 0.9; g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(g);
+        city.addColumn(px, pz, 2.6);
       }
       out.battery = { x, z }; return;
     }

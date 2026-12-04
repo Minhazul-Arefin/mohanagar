@@ -184,7 +184,7 @@ await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['
 }));
 await status('Launching boats at Sadarghat…');
 const aircraft = {};
-await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18'], ['bizjet'], ['scifijet'], ['hangar', 0, 'props/hangar'], ['coach', Math.PI / 2, 'props/coach'], ['fort', 0, 'landmarks/hajiganj_fort'], ['frigate', 0, 'vehicles/frigate'], ['s350', 0, 'military/s350'], ['footbridge', 0, 'props/footbridge'], ['archbridge', 0, 'props/archbridge']].map(async ([k, rotY, path]) => {
+await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18'], ['bizjet'], ['scifijet'], ['hangar', 0, 'props/hangar'], ['coach', Math.PI / 2, 'props/coach'], ['fort', 0, 'landmarks/hajiganj_fort'], ['frigate', 0, 'vehicles/frigate'], ['s350', 0, 'military/s350'], ['flak88', 0, 'military/flak88'], ['footbridge', 0, 'props/footbridge'], ['archbridge', 0, 'props/archbridge']].map(async ([k, rotY, path]) => {
   try { const g = (await new GLTFLoader().loadAsync(`assets/models/${path || 'aircraft/' + k}.glb`)).scene; if (k === 'hangar') g.traverse((m) => { if (m.isMesh) [].concat(m.material).forEach((mt) => { if (mt.color && mt.color.getHSL({}).l < 0.25) mt.color.set('#8b939b'); }); });
   if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); aircraft[k] = w; } else aircraft[k] = g; } catch { /* missing */ }
 }));
