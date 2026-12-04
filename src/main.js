@@ -184,11 +184,13 @@ await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['
 }));
 await status('Launching boats at Sadarghat…');
 const aircraft = {};
-await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18'], ['bizjet'], ['scifijet'], ['hangar', 0, 'props/hangar'], ['coach', Math.PI / 2, 'props/coach'], ['fort', 0, 'landmarks/hajiganj_fort']].map(async ([k, rotY, path]) => {
+await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18'], ['bizjet'], ['scifijet'], ['hangar', 0, 'props/hangar'], ['coach', Math.PI / 2, 'props/coach'], ['fort', 0, 'landmarks/hajiganj_fort'], ['frigate', 0, 'vehicles/frigate'], ['s350', 0, 'military/s350'], ['footbridge', 0, 'props/footbridge'], ['archbridge', 0, 'props/archbridge']].map(async ([k, rotY, path]) => {
   try { const g = (await new GLTFLoader().loadAsync(`assets/models/${path || 'aircraft/' + k}.glb`)).scene; if (k === 'hangar') g.traverse((m) => { if (m.isMesh) [].concat(m.material).forEach((mt) => { if (mt.color && mt.color.getHSL({}).l < 0.25) mt.color.set('#8b939b'); }); });
   if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); aircraft[k] = w; } else aircraft[k] = g; } catch { /* missing */ }
 }));
 if (aircraft.coach) train.setCoach(aircraft.coach); // Bangladesh Railway LHB coaches
+// the S-350 launcher's camouflage material came in as see-through: solid paint, only its glass stays clear
+aircraft.s350?.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) if (!/vitre/i.test(mt.name)) Object.assign(mt, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0 }); });
 // Dhaka Metro Rail (MRT Line 6): stations on the viaduct and three trains (tools/blender/metro.py)
 const metro = new Metro(scene, map, await new GLTFLoader().loadAsync('assets/models/vehicles/metro.glb').then((g) => g.scene).catch(() => null));
 // every aircraft at the air bases in the J-7's camouflage: Bangladesh Air Force air-superiority grey, light grey with
@@ -221,7 +223,7 @@ function camoUV(mesh) { // uv1 from position: each vertex projected along its no
   }
   g.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
 }
-for (const k of ['mig33', 'c17', 'c18', 'scifijet']) aircraft[k]?.traverse((m) => {
+for (const k of ['mig33', 'c17', 'c18']) aircraft[k]?.traverse((m) => { // the SciFi jet keeps its own white, black and orange
   if (!m.isMesh) return; let painted = false;
   for (const mt of [].concat(m.material)) {
     if (!mt.color || /glass|canopy|flag|pilot|seat|window|exhaust|wheel|tyre|tire/i.test(mt.name) || (mt.transparent && !mt.map)) continue;
@@ -230,8 +232,10 @@ for (const k of ['mig33', 'c17', 'c18', 'scifijet']) aircraft[k]?.traverse((m) =
   }
   if (painted) camoUV(m);
 });
-// the J-7's weapons: four air-to-air missiles on pylons under the wings (fired with the right mouse, see combat.js)
-if (aircraft.j7) {
+// weapons for every military aircraft: air-to-air missiles on pylons under the wings (right mouse) and a twin cannon
+// in the nose (left mouse), see combat.js. The J-7's points are hand-placed; the others are found by casting rays
+// at each model's underside, since every model is shaped differently.
+{
   const MW = new THREE.MeshStandardMaterial({ color: '#e4e6e1', roughness: 0.5, metalness: 0.2 }), MD = new THREE.MeshStandardMaterial({ color: '#4a4f52', roughness: 0.6 });
   const missile = new THREE.Group();
   missile.add(new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 2.4, 10).rotateX(Math.PI / 2), MW));
@@ -239,9 +243,62 @@ if (aircraft.j7) {
   for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.32, 0.3), MW); f.position.set(0, 0, -1.0); f.rotation.z = i * Math.PI / 4 * 2 + Math.PI / 4; f.geometry.translate(0, 0.15, 0); missile.add(f); }
   for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.16, 0.18), MW); f.position.set(0, 0, 0.75); f.rotation.z = i * Math.PI / 2 + Math.PI / 4; f.geometry.translate(0, 0.08, 0); missile.add(f); }
   const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 1.1), MD);
-  for (const [x, y, z] of [[-2.55, 0.72, -2.4], [2.55, 0.72, -2.4], [-1.75, 0.46, -2.2], [1.75, 0.46, -2.2]]) {
-    const p = pylon.clone(); p.position.set(x, y + 0.13, z); aircraft.j7.add(p);
-    const m = missile.clone(); m.name = 'missile'; m.position.set(x, y, z); aircraft.j7.add(m);
+  const hang = (model, pts, gun) => {
+    for (const [x, y, z] of pts) {
+      const p = pylon.clone(); p.position.set(x, y + 0.13, z); model.add(p);
+      const m = missile.clone(); m.name = 'missile'; m.position.set(x, y, z); model.add(m);
+    }
+    model.userData.gun = gun; model.userData.armed = true;
+  };
+  if (aircraft.j7) hang(aircraft.j7, [[-2.55, 0.72, -2.4], [2.55, 0.72, -2.4], [-1.75, 0.46, -2.2], [1.75, 0.46, -2.2]], [[-0.5, 0.75, 2.4], [0.5, 0.75, 2.4]]);
+  const ray = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0), down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
+  for (const k of ['mig33', 'scifijet', 'c17', 'c18']) {
+    const model = aircraft[k]; if (!model) continue;
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model), hx = (box.max.x - box.min.x) / 2, cx = (box.max.x + box.min.x) / 2;
+    const under = (x, z) => { ray.set(o.set(x, box.min.y - 5, z), up); const h = ray.intersectObject(model, true)[0]; return h ? h.point.y : null; };
+    const pts = [];
+    for (const f of [0.3, 0.55]) for (const sd of [-1, 1]) {
+      const x = cx + sd * f * hx, hits = [];
+      for (let z = box.min.z; z <= box.max.z; z += 0.25) { const y = under(x, z); if (y !== null) hits.push([z, y]); }
+      if (hits.length < 3) continue;
+      const [z, y] = hits[hits.length >> 1]; // the middle of the wing's chord there
+      pts.push([x, y - 0.22, z]);
+    }
+    // cannon muzzles: either side of the nose, a fifth of the length back from the tip
+    const zg = box.max.z - (box.max.z - box.min.z) * 0.2;
+    ray.set(o.set(cx, box.max.y + 5, zg), down); const top = ray.intersectObject(model, true)[0];
+    const yb = under(cx, zg), yg = top && yb !== null ? (top.point.y + yb) / 2 : (box.max.y + box.min.y) / 2;
+    hang(model, pts, [[cx - 0.6, yg, zg], [cx + 0.6, yg, zg]]);
+    console.log('armed', k, pts.length, 'missiles');
+  }
+}
+// the navy frigate (tools/blender/ship.py): a 76 mm gun on the foredeck, four anti-ship missile canisters behind it,
+// and the Bangladesh flag at the stern. Deck heights are found by casting rays down onto the model.
+if (aircraft.frigate) {
+  const F = aircraft.frigate, ray = new THREE.Raycaster(), o = new THREE.Vector3(), dn = new THREE.Vector3(0, -1, 0);
+  F.updateMatrixWorld(true);
+  const deckAt = (x, z) => { ray.set(o.set(x, 80, z), dn); const h = ray.intersectObject(F, true)[0]; return h ? h.point.y : null; };
+  const G = new THREE.MeshStandardMaterial({ color: '#8c9399', roughness: 0.6, metalness: 0.3 }), GD = new THREE.MeshStandardMaterial({ color: '#4b5359', roughness: 0.6 });
+  const yg = deckAt(0, 50);
+  if (yg !== null) {
+    const gun = new THREE.Group(); gun.position.set(0, yg, 50);
+    gun.add(new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.0, 1.0, 20).translate(0, 0.5, 0), G));
+    gun.add(new THREE.Mesh(new THREE.SphereGeometry(1.75, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.75, 1.15).translate(0, 1.0, 0), G));
+    gun.add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 4.8, 10).rotateX(Math.PI / 2).translate(0, 1.6, 3.6), GD));
+    gun.name = 'gun'; F.add(gun);
+  }
+  const ym = deckAt(0, 33);
+  if (ym !== null) for (const sx of [-1, 1]) for (const k of [0, 1]) {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 6), GD); c.position.set(sx * (1.2 + k * 0.85), ym + 1.3 + k * 0.15, 33); c.rotation.x = -0.2; c.rotation.y = sx * 0.35; F.add(c);
+  }
+  const ys = deckAt(0, -66);
+  if (ys !== null) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5, 6).translate(0, 2.5, 0), GD); pole.position.set(0, ys, -68); F.add(pole);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.44), new THREE.MeshStandardMaterial({ color: '#006a4e', side: THREE.DoubleSide, roughness: 0.9 }));
+    fl.position.set(0, ys + 4.2, -69.25); fl.rotation.y = Math.PI / 2; F.add(fl);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.44, 20), new THREE.MeshStandardMaterial({ color: '#f42a41', side: THREE.DoubleSide }));
+    disc.position.set(0.01, ys + 4.2, -69.15); disc.rotation.y = Math.PI / 2; F.add(disc);
   }
 }
 const landmarks = createLandmarks(scene, map, city, { aircraft });
@@ -252,7 +309,7 @@ const labels = map.pois.filter((p) => /marketplace|place_of_worship|school|colle
 labels.push({ n: 'Khilgaon Flyover', ...flyoverMid() });
 // neighbourhoods (shown on the HUD and minimap)
 const DISTRICTS = [
-  ['Hazrat Shahjalal Airport', 23.8433, 90.3978], ['Dhaka Cantonment', 23.8223, 90.3958], ['Bashundhara', 23.8135, 90.4320],
+  ['Hazrat Shahjalal Airport', 23.8433, 90.3978], ['Dhaka Cantonment', 23.8223, 90.3958], ['BNS Haji Mohsin (Navy)', 23.6882, 90.4296], ['BAF Base Bashar (Tejgaon)', 23.7789, 90.3841], ['Bashundhara', 23.8135, 90.4320],
   ['Baridhara', 23.8005, 90.4219], ['Gulshan 2', 23.7949, 90.4143], ['Banani', 23.7937, 90.4044], ['Gulshan 1', 23.7806, 90.4167],
   ['Badda', 23.7805, 90.4265], ['Mohakhali', 23.7781, 90.3990], ['Tejgaon', 23.7610, 90.3930], ['Hatirjheel', 23.7570, 90.4060],
   ['Rampura', 23.7612, 90.4210], ['Moghbazar', 23.7490, 90.4040], ['Malibagh', 23.7480, 90.4140], ['Khilgaon', 23.7506, 90.4233],

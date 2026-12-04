@@ -28,6 +28,8 @@ export class CityMap {
     this.base = base; this.origin = d.origin; this.half = d.half; this.TILE = d.tile || 400; this.pois = d.pois || []; this.areas = d.areas || [];
     this.tileList = d.tiles || [];
     this.nodes = d.nodes.map(([x, z]) => ({ x, z, y: 0, use: 0 }));
+    // footbridges are kept apart (drawn as the overbridge / arch bridge models), not as roads
+    this.footBridges = d.roads.filter((r) => r.b && (r.t === 'footway' || r.t === 'pedestrian') && !/jet bridge/i.test(r.n || '')).map((r) => ({ n: r.n, nd: r.nd }));
     this.roads = d.roads.filter((r) => !(r.b && (r.t === 'footway' || r.t === 'pedestrian')));
     // Dhaka's back lanes are narrower than the generic OSM defaults
     const NARROW = { residential: [5.5, 4.6], living_street: [4.2, 3.6], service: [4, 3.4], unclassified: [6, 5.2] };
@@ -35,6 +37,7 @@ export class CityMap {
     for (const r of this.roads) { r.elev = !!r.b && ELEV.has(r.t); for (const i of r.nd) this.nodes[i].use++; }
     this.computeHeights();
     for (const r of this.roads) r.pts = r.nd.map((i) => this.nodes[i]);
+    for (const f of this.footBridges) f.pts = f.nd.map((i) => this.nodes[i]);
     this.snapFlyovers();
     this.rails = (d.rails || []).map((r) => ({ k: r.k || 'rail', svc: r.svc, elev: !!r.b && r.k !== 'rail', n: r.n, pts: r.nd.map((i) => this.nodes[i]) }));
     this.aero = (d.aero || []).map((a) => ({ ...a, pts: a.nd.map((i) => this.nodes[i]) }));
@@ -44,6 +47,7 @@ export class CityMap {
     this.markMedians();
     this.buildRailLine();
     this.buildMetroLine();
+    this.findBases();
     this.buildTileIndex();
   }
 
@@ -252,6 +256,19 @@ export class CityMap {
     return out;
   }
 
+  // the three bases: Dhaka Cantonment (army), BNS Haji Mohsin on the Buriganga (navy), Tejgaon (air force).
+  // Closed to the public: no pedestrians, street stalls, parked or spawning traffic inside.
+  findBases() {
+    const poly = (a) => { const f = a.p, P = typeof f[0] === 'number' ? Array.from({ length: f.length / 2 }, (_, i) => [f[2 * i], f[2 * i + 1]]) : f; const xs = P.map((q) => q[0]), zs = P.map((q) => q[1]); return { P, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; };
+    const at = (lat, lon) => [(lon - 90.41) * 101863, -(lat - 23.789) * 110540];
+    const pick = (k, lat, lon) => { const [x, z] = at(lat, lon); return this.areas.filter((a) => a.k === k).map(poly).find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && inPoly(b.P, x, z)); };
+    this.bases = [
+      ['army', 'Dhaka Cantonment', pick('military', 23.81, 90.401)],
+      ['navy', 'BNS Haji Mohsin (Bangladesh Navy)', pick('military', 23.6882, 90.4296)],
+      ['air', 'BAF Base Bashar, Tejgaon', pick('aerodrome', 23.7789, 90.3841)],
+    ].filter((b) => b[2]).map(([kind, name, b]) => ({ kind, name, ...b }));
+  }
+  restricted(x, z) { return (this.bases || []).some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && inPoly(b.P, x, z)); }
   // Dhaka Metro Line 6: OSM maps its two tracks separately, a few metres apart and noisy. Merge them into one
   // smooth centreline (one viaduct, trains keep left 2 m either side), resampled every 20 m.
   buildMetroLine() {
@@ -369,4 +386,10 @@ function segX(a, b, c, d) {
   if (Math.abs(den) < 1e-9) return null;
   const t = ((c.x - a.x) * s2 - (c.z - a.z) * s1) / den, u = ((c.x - a.x) * r2 - (c.z - a.z) * r1) / den;
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [t, u] : null;
+}
+
+function inPoly(P, x, z) {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; }
+  return c;
 }

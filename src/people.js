@@ -47,7 +47,7 @@ export class People {
       const dir = rng() < 0.5 ? 1 : -1, s = rand(0, e.len), side = rng() < 0.5 ? 1 : -1;
       const o = this.map.sample(e, s, dir, this.o);
       const d = Math.hypot(o.x - px, o.z - pz);
-      if (d < minR || d > maxR) continue;
+      if (d < minR || d > maxR || this.map.restricted(o.x, o.z)) continue; // the bases are closed to the public
       let p;
       if (this.templates.length) { // rigged character from the model pack
         const rig = new Rig(cloneSkinned(pick(this.templates)));

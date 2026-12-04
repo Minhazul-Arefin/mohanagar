@@ -118,7 +118,7 @@ export class Traffic {
       const dir = e.oneway ? 1 : rng() < 0.5 ? 1 : -1, s = rand(0, e.len);
       const o = this.map.sample(e, s, dir, this.o);
       const d = Math.hypot(o.x - px, o.z - pz);
-      if (d < minR || d > maxR) continue;
+      if (d < minR || d > maxR || this.map.restricted(o.x, o.z)) continue; // no traffic starts inside the bases
       const type = weighted(isBig(e) ? MIX_BIG : MIX_SMALL);
       if (!ALLOW[type](e) || (type === 'bus' && e.w < 6)) continue;
       if (this.vehicles.some((v) => Math.abs(v.pos.x - o.x) < 12 && Math.abs(v.pos.z - o.z) < 12 && Math.abs(v.pos.y - o.y) < 3)) continue;

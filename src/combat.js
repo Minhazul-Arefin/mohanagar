@@ -100,15 +100,15 @@ export class Combat {
     this.people.panic(p.x, p.z, 45);
     this.ui.hud(this);
   }
-  // ---------- the J-7: twin cannon (hold left mouse) and four missiles (right mouse); land to rearm ----------
-  armed(p) { return p && p.kind === 'j7'; }
+  // ---------- military aircraft: twin cannon (hold left mouse) and missiles (right mouse); land to rearm ----------
+  armed(p) { return !!(p && p.mesh.userData.armed); }
   missilesLeft(p) { return p.mesh.children.filter((c) => c.name === 'missile' && c.visible).length; }
   cannon(p) {
     this.cd = 0.07;
     const m = p.mesh; m.updateMatrixWorld();
     const fwd = new THREE.Vector3(0, 0, 1).transformDirection(m.matrixWorld);
-    for (const sx of [-0.5, 0.5]) {
-      const o = new THREE.Vector3(sx, 0.75, 2.4).applyMatrix4(m.matrixWorld);
+    for (const g of m.userData.gun || [[-0.5, 0.75, 2.4], [0.5, 0.75, 2.4]]) {
+      const o = new THREE.Vector3(...g).applyMatrix4(m.matrixWorld);
       const d = fwd.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.012)).normalize();
       let best = 700, who = null, car = null;
       for (const t of this.targets()) { const tt = hitPerson(o, d, t.x, t.y, t.z, 0.6); if (tt < best) { best = tt; who = t; } }

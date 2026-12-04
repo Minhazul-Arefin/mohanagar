@@ -600,7 +600,7 @@ export function createCity(scene, renderer, map, opts = {}) {
 
   // where: 'road' (pavements), 'median' (dual carriageways), else parks / cantonment / open ground
   function tree(x, z, s = rand(0.8, 1.3), where = 'area') {
-    if (deckAbove(x, z, 4) > 0.3) return; // no trees growing into a flyover
+    if (deckAbove(x, z, 4) > 0.3 || nearFOB(x, z, 22)) return; // no trees growing into a flyover or an overbridge
     if (TREES) {
       const k = pick(TREE_MIX[where] || TREE_MIX.area), t = TREES[k];
       if (t) { if (ch.inside(x, z)) cur.trees.push([t, x, z, rng() * 6.283, t.base * s]); addCircle(x, z, 0.3); return; }
@@ -668,7 +668,7 @@ export function createCity(scene, renderer, map, opts = {}) {
         const x = p.x + n[0] * off, z = p.z + n[1] * off;
         if (!ch.inside(x, z) && !ch.inside(x + 40, z) && !ch.inside(x - 40, z) && !ch.inside(x, z + 40) && !ch.inside(x, z - 40)) { prev = [x, z]; continue; }
         const nrr = map.nearestRoad(x, z); if (nrr && nrr.d < -0.2) { prev = null; continue; }
-        if (deckAbove(x, z, 2.5) > 0.3) { prev = null; continue; } // no poles (or their wires) through a flyover
+        if (deckAbove(x, z, 2.5) > 0.3 || nearFOB(x, z, 24)) { prev = null; continue; } // no poles (or their wires) through a flyover or an overbridge
         if (prev && deckAbove((prev[0] + x) / 2, (prev[1] + z) / 2, 1) > 0.3) prev = null;
         const pl = ch.b(x, z, 'plain');
         pl.box(0.26, 9.5, 0.26, '#9b978f', x, 4.75, z);
@@ -704,7 +704,7 @@ export function createCity(scene, renderer, map, opts = {}) {
         let i = 1; while (i < cum.length - 1 && cum[i] < s) i++;
         const t = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), p = lerpPt(pts[i - 1], pts[i], t), n = N[i - 1];
         const type = rng() < 0.55 ? 'rickshaw' : rng() < 0.6 ? 'cng' : 'car';
-        const m = parkedModel(type); if (!m) continue;
+        const m = parkedModel(type); if (!m || map.restricted(p.x, p.z)) continue;
         const o = -side * (r.w / 2 - m.wid / 2 - 0.15);
         const x = p.x + n[0] * o, z = p.z + n[1] * o, yaw = Math.atan2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z) + (rng() < 0.5 ? Math.PI : 0);
         instanceModel(m, x, 0, z, yaw);
@@ -780,7 +780,7 @@ export function createCity(scene, renderer, map, opts = {}) {
       for (const [a, b] of keepRanges(total, cutsFor(r, cum), 8)) for (let s = a + rand(5, 30); s < b - 3 && vendors < cap; s += busy ? rand(14, 35) : rand(35, 80)) {
         const { p, nx, nz } = at(s), side = rng() < 0.5 ? 1 : -1, off = side * (r.w / 2 + 1.75);
         const x = p.x + nx * off, z = p.z + nz * off;
-        if (!ch.inside(x, z)) continue;
+        if (!ch.inside(x, z) || map.restricted(x, z)) continue;
         const nr = map.nearestRoad(x, z); if (nr && nr.d < 0.5) continue;
         const type = pick(['tea', 'tea', 'fuchka', 'fruit']);
         instance(vendorGeo(type), x, 0.17, z, Math.atan2(-side * nx, -side * nz));
@@ -1004,6 +1004,28 @@ export function createCity(scene, renderer, map, opts = {}) {
     }
   }
   out.signals = SIG;
+
+  // ---------- footbridges, where OSM has them: over a road the foot overbridge model, over water the arch bridge ----------
+  const FOB = [], ARCH = [];
+  for (const f of map.footBridges || []) {
+    const P = f.pts; if (P.length < 2) continue;
+    const a = P[0], b = P[P.length - 1], L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 20 || L > 170) continue;
+    const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, ux = (b.x - a.x) / L, uz = (b.z - a.z) / L;
+    if (map.restricted(mx, mz) || deckAbove(mx, mz, 6) > 0.3) continue;
+    // a ground road crossing under it, roughly at right angles?
+    let road = null;
+    for (const g of map.segsNear(mx, mz)) {
+      if (g.r.elev || !/^(motorway|trunk|primary|secondary|tertiary)/.test(g.r.t)) continue;
+      const gx = g.bx - g.ax, gz = g.bz - g.az, gl = Math.hypot(gx, gz) || 1;
+      if (Math.abs((gx * ux + gz * uz) / gl) > 0.5) continue;
+      const t = Math.max(0, Math.min(1, ((mx - g.ax) * gx + (mz - g.az) * gz) / (gl * gl)));
+      if (Math.hypot(mx - g.ax - gx * t, mz - g.az - gz * t) < L / 2) { road = { dx: gx / gl, dz: gz / gl }; break; }
+    }
+    if (road) { if (!FOB.some((q) => Math.hypot(q.x - mx, q.z - mz) < 30)) FOB.push({ x: mx, z: mz, dx: road.dx, dz: road.dz, kx: Math.max(0.8, Math.min(2.4, L / 20)), n: f.n }); }
+    else if (L > 60 && bigAreas.some((w) => w.k === 'water' && mx > w.x0 && mx < w.x1 && mz > w.z0 && mz < w.z1 && pointIn(w.P, mx, mz))) ARCH.push({ x: mx, z: mz, ux, uz, L, n: f.n });
+  }
+  out.footBridges = FOB; out.archBridges = ARCH;
+  const nearFOB = (x, z, r) => FOB.some((q) => Math.abs(q.x - x) < r && Math.abs(q.z - z) < r);
   // phase light: 'g' 0-12 s, 'y' 12-15 s, 'r' 15-30 s for phase 0; phase 1 the other half
   const sigState = (t, g, ph) => { const u = (((t + g * 15 - ph * 15) % SIG_T) + SIG_T) % SIG_T; return u < 12 ? 'g' : u < 15 ? 'y' : 'r'; };
   out.signalAt = (sig, ph) => sigState(sigClock, sig.g, ph);
