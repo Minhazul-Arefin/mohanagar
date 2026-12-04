@@ -67,7 +67,8 @@ const ALLOW = {
 // everyday traffic only (premium cars and bikes are sold in the showroom); every vehicle is an imported model
 const MIX_BIG = [['car', 0.3], ['bus', 0.16], ['cng', 0.22], ['rickshaw', 0.12], ['bike', 0.1], ['truck', 0.07], ['cycle', 0.02], ['ambulance', 0.012], ['police', 0.035]];
 const MIX_SMALL = [['rickshaw', 0.5], ['cng', 0.2], ['car', 0.12], ['bike', 0.1], ['cycle', 0.1], ['police', 0.02]];
-function weighted(mix) { let r = rng(); for (const [k, w] of mix) if ((r -= w) <= 0) return k; return mix[0][0]; }
+// pick by weight: scaled by the list's total (the weights needn't add up to 1; before this, anything past 1, like police, never came up)
+function weighted(mix) { let r = rng() * mix.reduce((s, [, w]) => s + w, 0); for (const [k, w] of mix) if ((r -= w) <= 0) return k; return mix[0][0]; }
 
 export class Traffic {
   constructor(scene, map, sound, opts = {}) {
