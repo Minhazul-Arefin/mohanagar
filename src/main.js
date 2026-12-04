@@ -109,13 +109,14 @@ await status('Preparing the city…');
 const VEHICLE_MODELS = [
   ['cng', 'cng', ['cng_hd', 'cng'], 1], ['cng', 'chennai', ['vehicles/chennai_auto'], 0.3, { rotY: -Math.PI / 2, len: 2.65, paint: '#f2c200' }],
   ['rickshaw', 'rickshaw', ['rickshaw_hd'], 1, { len: 2.45 }], // the model is ~12% oversized: real 28" wheels, a saddle a puller can pedal from
-  ['car', 'cubara', ['vehicles/cubara'], 1], ['car', 'sport', ['car_sport'], 0, { mirror: true }], ['car', 'liga', ['vehicles/liga'], 0],
+  ['car', 'cubara', ['vehicles/cubara'], 1],
+  ['car', 'van', ['vehicles/van'], 0.45, { rotY: Math.PI, len: 5.34, body: ['carpaint', '#efefec'] }], ['car', 'van_blue', ['vehicles/van'], 0.3, { rotY: Math.PI, len: 5.34, body: ['carpaint', '#2f5f8f'] }], ['car', 'van_maroon', ['vehicles/van'], 0.25, { rotY: Math.PI, len: 5.34, body: ['carpaint', '#7e2630'] }], ['car', 'sport', ['car_sport'], 0, { mirror: true }], ['car', 'liga', ['vehicles/liga'], 0],
   ['bus', 'citybus', ['vehicles/citybus'], 0.7], ['bus', 'schoolbus', ['vehicles/bus'], 0.3],
   ['bike', 'yz450f', ['vehicles/yz450f'], 0, { paint: '#1f4fd1' }], ['bike', 'motorcycle', ['vehicles/motorcycle'], 1], ['bike', 'scooter', ['vehicles/scooter'], 0.5, { rotY: Math.PI, len: 1.9 }],
   ['cycle', 'cycle', ['vehicles/cycle'], 1, { paint: '#2b2b2b' }],
   ['truck', 'decorated', ['vehicles/decotruck'], 1.2], ['truck', 'garbage', ['vehicles/garbagetruck'], 0.3], ['truck', 'service', ['vehicles/rdservtruck'], 0.35], ['truck', 'postvan', ['vehicles/postvan'], 0.35],
   ['ambulance', 'ambulance', ['vehicles/ambulance'], 1], ['police', 'police', ['vehicles/policesedan'], 0.6],
-  ['police', 'crownvic', ['vehicles/police_crownvic'], 1], ['police', 'explorer', ['vehicles/police_explorer'], 1], ['police', 'raptor', ['vehicles/police_raptor'], 0.7],
+  ['police', 'crownvic', ['vehicles/police_crownvic'], 1], ['police', 'explorer', ['vehicles/police_explorer'], 1], ['police', 'raptor', ['vehicles/police_raptor'], 0.7], ['police', 'peugeot', ['vehicles/police_peugeot'], 1],
   ['police', 'sesto', ['vehicles/police_sesto'], 0], // the special police car: kept out of traffic, for later
 ];
 const vehicles = {};
@@ -126,6 +127,7 @@ await Promise.all(VEHICLE_MODELS.map(async ([type, name, files, w, o = {}]) => {
   g.scene.traverse((m) => {
     if (!m.isMesh) return;
     for (const mt of [].concat(m.material)) {
+      if (o.body && new RegExp(o.body[0]).test(mt.name)) mt.color.set(o.body[1]); // body colour for this variant
       if (mt.name === 'Grille') { mt.alphaTest = 0.5; mt.transparent = false; mt.side = THREE.DoubleSide; continue; }
       // solid bodies: some exported materials came out blended / one-sided, which made cars see-through
       if (/decal|optics|graphic/i.test(mt.name)) { mt.transparent = false; mt.alphaTest = 0.5; mt.depthWrite = true; mt.side = THREE.DoubleSide; mt.needsUpdate = true; continue; } // stickers / lights: cut-out
