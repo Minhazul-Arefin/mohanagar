@@ -61,6 +61,11 @@ for o in list(bpy.context.scene.objects):
 bpy.ops.object.select_all(action='DESELECT')
 for o in meshes: o.select_set(True)
 bpy.context.view_layer.objects.active = meshes[0]
+# --keep "rotor,tailrotor": these objects stay separate nodes (e.g. rotors that spin), each pivoting at its centre.
+# They are tagged with a vertex group, joined with the rest for the shared steps, and split off again before export.
+KEEP = [k for k in opt.get('keep', '').split(',') if k]
+for o in meshes:
+    if o.name in KEEP: vg = o.vertex_groups.new(name='keep_' + o.name); vg.add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
 if len(meshes) > 1: bpy.ops.object.join()
 ob = bpy.context.object
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -128,6 +133,21 @@ for img in list(bpy.data.images):
         bpy.data.images.remove(img)
 ob.data.calc_loop_triangles()
 mn, mx = bounds()
+if KEEP:  # split the kept parts off again: each its own object, origin at its centre (the spin axis for rotors)
+    ob.name = 'body'
+    for k in KEEP:
+        g = ob.vertex_groups.get('keep_' + k)
+        if not g: print('KEEP missing', k); continue
+        bpy.ops.object.select_all(action='DESELECT'); bpy.context.view_layer.objects.active = ob; ob.select_set(True)
+        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='DESELECT')
+        ob.vertex_groups.active_index = g.index; bpy.ops.object.vertex_group_select(); bpy.ops.mesh.separate(type='SELECTED'); bpy.ops.object.mode_set(mode='OBJECT')
+        part = next(o for o in bpy.context.selected_objects if o is not ob); part.name = part.data.name = k
+        vs = [v.co for v in part.data.vertices]; c = sum(vs, mathutils.Vector()) / len(vs)
+        part.data.transform(mathutils.Matrix.Translation(-c)); part.location = c
+        print('KEEP', k, 'pivot', [round(v, 2) for v in c], 'verts', len(vs))
+    for o in bpy.data.objects:
+        if o.type == 'MESH': o.vertex_groups.clear()
+    bpy.ops.object.select_all(action='SELECT')
 try: bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_image_format='WEBP', export_yup=True, export_animations=False, export_morph=False)
 except RuntimeError: bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_image_format='AUTO', export_yup=True, export_animations=False, export_morph=False)  # some channel maps won't encode as WebP
 print(f'PROP {dst}: tris {n0} -> {len(ob.data.loop_triangles)}, size {mx.x - mn.x:.2f} x {mx.y - mn.y:.2f} x {mx.z - mn.z:.2f} m')

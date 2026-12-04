@@ -262,7 +262,8 @@ for (const k of ['c17', 'c18']) aircraft[k]?.traverse((m) => { if (m.isMesh) for
   for (const k of MILITARY_AC) {
     const model = aircraft[k]; if (!model) continue;
     model.updateMatrixWorld(true);
-    const meshes = []; model.traverse((m) => { if (m.isMesh && !m.name.includes('missile')) meshes.push(m); });
+    const spins = (m) => { for (let q = m; q && q !== model; q = q.parent) if (/rotor/.test(q.name)) return true; return false; }; // rotors aren't fins
+    const meshes = []; model.traverse((m) => { if (m.isMesh && !m.name.includes('missile') && !spins(m)) meshes.push(m); });
     const box = new THREE.Box3().setFromObject(model), L = box.max.z - box.min.z, H = box.max.y - box.min.y;
     for (const sd of [1, -1]) {
       const hits = [];
@@ -277,7 +278,8 @@ for (const k of ['c17', 'c18']) aircraft[k]?.traverse((m) => { if (m.isMesh) for
       const fin = hits.filter((p) => Math.abs(p.x - top.x) < Math.max(0.35, L * 0.02));
       const span = Math.max(...fin.map((p) => p.y)) - Math.min(...fin.map((p) => p.y));
       const cnt = fin.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(fin.length);
-      const r = Math.max(0.22, L * 0.025, Math.min(1.4, span * 0.3));
+      const heli = k === 'merlin' || k === 'mh6'; // helicopters: a small roundel that fits the tail
+      const r = heli ? Math.min(k === 'mh6' ? 0.18 : 0.32, Math.max(0.12, span * 0.25)) : Math.max(0.22, L * 0.025, Math.min(1.4, span * 0.3));
       const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 32), RM); disc.name = 'roundel';
       disc.position.copy(cnt).add(d.set(sd * 0.04, 0, 0)); disc.rotation.y = sd * Math.PI / 2;
       model.worldToLocal(disc.position); model.add(disc);

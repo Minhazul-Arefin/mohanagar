@@ -271,7 +271,7 @@ export function createLandmarks(scene, map, city, opts = {}) {
         row(e, () => (hk < H.length ? H[hk] : null), (kind, x, z, yaw) => {
           hk++; out.helis = (out.helis || 0) + 1;
           const mesh = AC[kind].clone(true); mesh.position.set(x, 0, z); mesh.rotation.y = yaw; mesh.rotation.order = 'YXZ'; mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; }); scene.add(mesh);
-          out.planes.push({ mesh, home: mesh.position.clone(), kind, heli: true, thrust: 0 }); // flyable: walk up and press F
+          out.planes.push({ mesh, home: mesh.position.clone(), kind, heli: true, thrust: 0, rotor: mesh.getObjectByName('rotor'), tail: mesh.getObjectByName('tailrotor'), rpm: 0 }); // flyable: walk up and press F
           const c = Math.cos(yaw), sn = Math.sin(yaw), W2 = '#f4f4f0', at = (px, pz) => [x + px * c + pz * sn, z - px * sn + pz * c];
           for (const px of [-1.6, 1.6]) { const [qx, qz] = at(px, 0); mark.box(0.5, 0.02, 4.5, W2, qx, 0.08, qz, 0, yaw, 0); }
           { const [qx, qz] = at(0, 0); mark.box(3.2, 0.02, 0.5, W2, qx, 0.08, qz, 0, yaw, 0); }
@@ -468,6 +468,11 @@ export function createLandmarks(scene, map, city, opts = {}) {
     });
   }
   out.update = (dt, t) => {
+    for (const p of out.planes) if (p.heli && p.rpm > 0) { // rotors: spin while flown, wind down after
+      if (!p.active) p.rpm = Math.max(0, p.rpm - dt * 0.25);
+      if (p.rotor) p.rotor.rotation.y += p.rpm * 26 * dt;
+      if (p.tail) p.tail.rotation.z += p.rpm * 70 * dt;
+    }
     for (const b of out.boats) {
       if (b.at) {
         b.s += b.dir * b.speed * dt;

@@ -74,6 +74,7 @@ export class Player {
     }
     if (code === 'KeyF' && this.mode === 'walk' && !this.veh) { const p = this.nearPlane(); if (p) { this.board(p); return; } }
     if (code === 'KeyF' && this.mode === 'fly' && this.plane.ground && this.plane.speed < 6) { this.unboard(); return; }
+    if (code === 'KeyR' && this.mode === 'fly' && !this.plane.heli && this.plane.ground) { this.lineUp(); return; }
     if (code === 'KeyH' && this.mode === 'drive') this.sound.play(this.veh.horn, this.veh.pos.x, this.veh.pos.z);
   }
 
@@ -268,15 +269,31 @@ export class Player {
   // ---------- flying: walk up to an aircraft at the airport and press F ----------
   nearPlane() { return (this.planes || []).find((p) => Math.hypot(p.mesh.position.x - this.pos.x, p.mesh.position.z - this.pos.z) < 14) || null; }
   board(p) { this.plane = p; p.speed = 0; p.thr = 0; p.pitch = 0; p.roll = 0; p.vf = 0; p.vy = 0; p.ground = true; p.yaw = p.mesh.rotation.y; this.mode = 'fly'; this.av.group.visible = false; this.yaw = p.yaw + Math.PI; this.pitch = 0; }
-  unboard() { const p = this.plane; this.mode = 'walk'; this.av.group.visible = true; this.pos.set(p.mesh.position.x + Math.cos(p.yaw) * 7, 0.2, p.mesh.position.z - Math.sin(p.yaw) * 7); this.plane = null; }
+  unboard() { const p = this.plane; p.active = false; this.mode = 'walk'; this.av.group.visible = true; this.pos.set(p.mesh.position.x + Math.cos(p.yaw) * 7, 0.2, p.mesh.position.z - Math.sin(p.yaw) * 7); this.plane = null; }
   // arcade flight: W/S throttle; the nose follows the mouse (where the camera looks); or A/D bank & turn, ↑/↓ nose
   // up/down (the keys win while held, and the camera follows the plane). Lift off above ~160 km/h
+  // R on the ground: taxi straight to the nearest runway end, lined up along the runway with nothing ahead, full throttle
+  lineUp() {
+    const p = this.plane, m = p.mesh, x = m.position.x, z = m.position.z; let best = null;
+    for (const r of (this.map.aero || []).filter((a) => a.k === 'runway')) {
+      const P = r.pts, L = P.length;
+      for (const [a, b] of [[P[0], P[Math.min(L - 1, 3)]], [P[L - 1], P[Math.max(0, L - 4)]]]) {
+        const d = Math.hypot(a.x - x, a.z - z); if (best && d >= best.d) continue;
+        const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1; best = { d, x: a.x + (dx / l) * 60, z: a.z + (dz / l) * 60, yaw: Math.atan2(dx / l, dz / l) };
+      }
+    }
+    if (!best || best.d > 3000) { this.flyMsg = 'No runway nearby'; this.flyMsgT = 2; return; }
+    m.position.set(best.x, 0, best.z); p.yaw = best.yaw; p.speed = 0; p.pitch = 0; p.roll = 0; p.ground = true; p.thr = 1;
+    m.rotation.set(0, p.yaw, 0); this.pos.copy(m.position); this.yaw = p.yaw + Math.PI; this.pitch = 0;
+    this.flyMsg = '🛫 Lined up on the runway · full throttle · move the mouse up (or ↑) to lift off'; this.flyMsgT = 4;
+  }
   // helicopters: W/S fly forward/back, mouse (or A/D) turns, Space / Shift (or ↑/↓) climb and descend
   flyHeli(dt, started) {
     const p = this.plane, m = p.mesh, k = started ? this.keys : {}, clamp1 = (x) => Math.max(-1, Math.min(1, x));
     const VMAX = p.kind === 'merlin' ? 72 : 60;
+    p.active = true; p.rpm = Math.min(1, (p.rpm || 0) + dt * 0.5); // rotors spin up (and lift only once they're going)
     p.vf = p.vf || 0; p.vy = p.vy || 0;
-    const fwd = (k.KeyW ? 1 : 0) - (k.KeyS ? 0.4 : 0), up = (k.Space || k.ArrowUp ? 1 : 0) - (k.ShiftLeft || k.ShiftRight || k.ArrowDown ? 1 : 0);
+    const fwd = (k.KeyW ? 1 : 0) - (k.KeyS ? 0.4 : 0), up = (k.Space || k.ArrowUp ? (p.rpm > 0.8 ? 1 : 0) : 0) - (k.ShiftLeft || k.ShiftRight || k.ArrowDown ? 1 : 0);
     const onPad = p.ground && up <= 0; // sits on its skids until you lift off
     p.vf += ((onPad ? 0 : fwd * VMAX) - p.vf) * Math.min(1, dt * (onPad ? 4 : fwd ? 0.5 : 0.8));
     // descending: eases off close to the ground (a gentle flare), so holding Shift lands softly
@@ -304,6 +321,7 @@ export class Player {
     const p = this.plane, m = p.mesh, k = started ? this.keys : {};
     p.thr = Math.max(0, Math.min(1, p.thr + ((k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0)) * dt * 0.6));
     p.speed += (p.thr * (p.thrust || 16) - p.speed * p.speed * 0.0018 - (p.ground && k.KeyS ? 8 : 0)) * dt; p.speed = Math.max(0, p.speed);
+    if (!p.ground && m.position.y > 5) p.speed = Math.max(p.speed, 60); // once up, it keeps flying speed (60 m/s, about 220 km/h)
     const lift = Math.min(1, Math.max(0, (p.speed - 38) / 20));
     const keys = k.KeyA || k.KeyD || k.ArrowUp || k.ArrowDown, clamp1 = (x) => Math.max(-1, Math.min(1, x));
     const aimYaw = wrap(this.yaw + Math.PI - p.yaw), aimPitch = this.pitch - p.pitch; // mouse aim vs. the nose
@@ -380,7 +398,7 @@ export class Player {
   hint() {
     if (this.flyMsgT > 0) { this.flyMsgT -= 0.3; return this.flyMsg; }
     if (this.mode === 'fly' && this.plane.heli) { const p = this.plane; return `🚁 ${p.kind === 'merlin' ? 'Merlin' : 'MH-6 Little Bird'} ${Math.round(p.speed * 3.6)} km/h · altitude ${Math.round(p.mesh.position.y)} m · W/S forward/back · mouse (or A/D) turn · Space / Shift up/down${p.mesh.userData.armed ? ' · left mouse gun' : ''}${p.ground && p.speed < 6 ? ' · F get out' : ''}`; }
-    if (this.mode === 'fly') { const p = this.plane; return `${{ j7: '🛩️ J-7', mig33: '🛩️ MiG-33', c17: '✈️ C-17', c18: '✈️ C-18A', bizjet: '✈️ Business jet', scifijet: '🚀 SciFi jet', su57: '🛩️ Su-57', sol74: '🚀 Sol-74', nemesis: '🚀 Nemesis', a310: '✈️ A310', dc9: '✈️ DC-9' }[p.kind] || '✈️'} ${Math.round(p.speed * 3.6)} km/h · altitude ${Math.round(p.mesh.position.y)} m · throttle ${Math.round(p.thr * 100)}% · W/S throttle · mouse: steer the nose (or A/D, ↑/↓)${p.mesh.userData.armed ? ` · left mouse cannon · right mouse missile (${p.mesh.children.filter((c) => c.name === 'missile' && c.visible).length}/${p.mesh.children.filter((c) => c.name === 'missile').length})` : ''}${p.ground && p.speed < 6 ? ' · F get out' : ''}`; }
+    if (this.mode === 'fly') { const p = this.plane; return `${{ j7: '🛩️ J-7', mig33: '🛩️ MiG-33', c17: '✈️ C-17', c18: '✈️ C-18A', bizjet: '✈️ Business jet', scifijet: '🚀 SciFi jet', su57: '🛩️ Su-57', sol74: '🚀 Sol-74', nemesis: '🚀 Nemesis', a310: '✈️ A310', dc9: '✈️ DC-9' }[p.kind] || '✈️'} ${Math.round(p.speed * 3.6)} km/h · altitude ${Math.round(p.mesh.position.y)} m · throttle ${Math.round(p.thr * 100)}% · W/S throttle · mouse: steer the nose (or A/D, ↑/↓)${p.mesh.userData.armed ? ` · left mouse cannon · right mouse missile (${p.mesh.children.filter((c) => c.name === 'missile' && c.visible).length}/${p.mesh.children.filter((c) => c.name === 'missile').length})` : ''}${p.ground ? ' · R line up on the runway' : ''}${p.ground && p.speed < 6 ? ' · F get out' : ''}`; }
     if (this.mode === 'walk' && this.nearPlane()) return '✈️ F board the aircraft';
     if (this.edgeT > 0) return '🌊 You have reached the edge of Mohanagar — the rivers ring the city. Turn back!';
     if (this.mode === 'drive') {
