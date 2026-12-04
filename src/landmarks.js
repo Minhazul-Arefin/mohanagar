@@ -221,11 +221,11 @@ export function createLandmarks(scene, map, city, opts = {}) {
   const size = {}; // footprint of each model: w across (x), d along the nose (z)
   for (const [k, o] of Object.entries(AC)) { const b = new THREE.Box3().setFromObject(o); size[k] = { w: b.max.x - b.min.x, d: b.max.z - b.min.z }; }
   size.hangar = { w: 32, d: 60 }; size.airliner = { w: 36, d: 40 };
-  const THRUST = { scifijet: 48, j7: 34, mig33: 34, bizjet: 22, c17: 18, c18: 18 };
+  const THRUST = { scifijet: 48, sol74: 46, su57: 38, nemesis: 30, j7: 34, mig33: 34, bizjet: 22, c17: 18, c18: 18 };
   for (const a of city.bigAreas.filter((x) => x.k === 'apron')) {
     const area = (a.x1 - a.x0) * (a.z1 - a.z0); if (area < 8000) continue;
     const lat = map.origin[0] - ((a.z0 + a.z1) / 2) / 110540, military = lat < 23.8; // Tejgaon air base: military · Shahjalal airport: airliners only
-    const pool = (military ? [['j7', 3], ['mig33', 2], ['c17', 1], ['c18', 1], ['scifijet', 0.5]] : [['a310', 2], ['dc9', 1], ['bizjet', 1]]).filter(([k]) => AC[k]);
+    const pool = (military ? [['j7', 3], ['mig33', 2], ['su57', 2], ['c17', 1], ['c18', 1], ['scifijet', 0.5], ['sol74', 0.5], ['nemesis', 0.5]] : [['a310', 2], ['dc9', 1], ['bizjet', 1]]).filter(([k]) => AC[k]);
     const choose = () => { if (!pool.length) return 'airliner'; let r = rng() * pool.reduce((s2, p) => s2 + p[1], 0); return pool.find((p) => (r -= p[1]) <= 0)?.[0] || pool[0][0]; };
     const P = a.P, used = [];
     const fits = (x, z, yaw, w, d) => { const c = Math.cos(yaw), sn = Math.sin(yaw); return [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2], [0, 0]].every(([px, pz]) => pointIn(P, x + px * c + pz * sn, z - px * sn + pz * c)) && used.every((u) => Math.hypot(u.x - x, u.z - z) > u.r + Math.hypot(w, d) / 2); };
@@ -250,7 +250,7 @@ export function createLandmarks(scene, map, city, opts = {}) {
       const o = AC.hangar.clone(true); o.position.set(x, 0, z); o.rotation.y = yaw; o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); scene.add(o);
       const c = Math.cos(yaw), sn = Math.sin(yaw); city.addCollider([[-16, -30], [16, -30], [16, 30], [-16, 30]].map(([px, pz]) => [x + px * c + pz * sn, z - px * sn + pz * c]), 10.5);
     }); }
-    let left = Math.min(10, Math.floor(area / 9000) + 1);
+    let left = Math.min(military ? 14 : 10, Math.floor(area / 9000) + 1);
     for (const e of edges) {
       if (left <= 0) break;
       row(e, () => (left > 0 ? choose() : null), (kind, x, z, yaw) => {
@@ -262,6 +262,21 @@ export function createLandmarks(scene, map, city, opts = {}) {
         mark.box(0.3, 0.02, L, Y, x + e.nx * (L / 2 - d / 2 - 2), 0.07, z + e.nz * (L / 2 - d / 2 - 2), 0, yaw, 0);
         mark.box(4, 0.02, 0.4, Y, x + e.nx * (d / 2 - 1), 0.07, z + e.nz * (d / 2 - 1), 0, yaw, 0);
       });
+    }
+    // helicopters on their own pads (parked, not flown): Merlins and MH-6 Little Birds, each on a painted H
+    if (military && !out.helis) { // one helicopter line, on the first military apron
+      const H = ['merlin', 'mh6', 'mh6', 'merlin'].filter((k) => AC[k]); let hk = 0;
+      for (const e of edges) {
+        if (hk >= H.length) break;
+        row(e, () => (hk < H.length ? H[hk] : null), (kind, x, z, yaw) => {
+          hk++; out.helis = (out.helis || 0) + 1;
+          const mesh = AC[kind].clone(true); mesh.position.set(x, 0, z); mesh.rotation.y = yaw; mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; }); scene.add(mesh);
+          city.addColumn(x, z, kind === 'merlin' ? 3.2 : 1.6);
+          const c = Math.cos(yaw), sn = Math.sin(yaw), W2 = '#f4f4f0', at = (px, pz) => [x + px * c + pz * sn, z - px * sn + pz * c];
+          for (const px of [-1.6, 1.6]) { const [qx, qz] = at(px, 0); mark.box(0.5, 0.02, 4.5, W2, qx, 0.08, qz, 0, yaw, 0); }
+          { const [qx, qz] = at(0, 0); mark.box(3.2, 0.02, 0.5, W2, qx, 0.08, qz, 0, yaw, 0); }
+        });
+      }
     }
   }
   const marks = new THREE.Mesh(mark.build(), MAT); marks.receiveShadow = true; scene.add(marks);
@@ -309,30 +324,71 @@ export function createLandmarks(scene, map, city, opts = {}) {
     const cx = (ab.x0 + ab.x1) / 2, cz = (ab.z0 + ab.z1) / 2;
     for (let r = 0; r < 2500; r += 60) for (let a = 0; a < 6.283; a += r ? 60 / r : 7) {
       const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r, yaw = 0.6;
-      const row = [-1, 0, 1].map((k) => [x + Math.cos(yaw) * k * 12, z - Math.sin(yaw) * k * 12]);
+      const row = [-1, 0, 1].map((k) => [x + Math.sin(yaw) * k * 6.5, z + Math.cos(yaw) * k * 6.5]); // side by side (each truck is 13 m long along its local x)
       let ok = true; for (const [px, pz] of row) if (!(await clear(px, pz))) { ok = false; break; }
       if (!ok) continue;
       for (const [px, pz] of row) {
         const m = M.clone(true); m.position.set(px, 0, pz); m.rotation.y = yaw; m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(m);
-        const c = Math.cos(yaw), sn = Math.sin(yaw); city.addCollider([[-1.6, -6.6], [1.6, -6.6], [1.6, 6.6], [-1.6, 6.6]].map(([qx, qz]) => [px + qx * c + qz * sn, pz - qx * sn + qz * c]), 3.5);
+        const c = Math.cos(yaw), sn = Math.sin(yaw); city.addCollider([[-6.6, -1.6], [6.6, -1.6], [6.6, 1.6], [-6.6, 1.6]].map(([qx, qz]) => [px + qx * c + qz * sn, pz - qx * sn + qz * c]), 3.5);
       }
       // two Flak 88 anti-aircraft guns guarding the battery, one each side of the row
       let guns = 0;
-      if (AC.flak88) for (const [k, px, pz] of [[-1, x - Math.sin(yaw) * -20, z - Math.cos(yaw) * -20], [1, x - Math.sin(yaw) * 20, z - Math.cos(yaw) * 20], [-1, x + Math.cos(yaw) * -26, z - Math.sin(yaw) * -26], [1, x + Math.cos(yaw) * 26, z - Math.sin(yaw) * 26]]) {
+      if (AC.flak88) for (const [k, px, pz] of [[-1, x - Math.sin(yaw) * 17, z - Math.cos(yaw) * 17], [1, x + Math.sin(yaw) * 17, z + Math.cos(yaw) * 17], [-1, x - Math.cos(yaw) * 16, z + Math.sin(yaw) * 16], [1, x + Math.cos(yaw) * 16, z - Math.sin(yaw) * 16]]) {
         if (guns >= 2 || !(await clear(px, pz))) continue; guns++;
         const g = AC.flak88.clone(true); g.position.set(px, 0, pz); g.rotation.y = yaw + k * 0.9; g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(g);
         city.addColumn(px, pz, 2.6);
       }
-      out.battery = { x, z }; return;
+      out.battery = { x, z, yaw, row }; return;
+    }
+  })();
+  // ---- the army camp (huts, tents, watchtowers) and a row of tanks at the Cantonment; containers on the naval dock ----
+  (async () => {
+    const TS = map.TILE, tiles = new Map();
+    const blds = async (x, z) => { const k = Math.floor(x / TS) + ',' + Math.floor(z / TS); if (!tiles.has(k)) tiles.set(k, (await map.loadTile(Math.floor(x / TS), Math.floor(z / TS)).catch(() => null))?.b || []); return tiles.get(k); };
+    const inB = (B, x, z) => B.some((bd) => { const f = bd.p; if (Math.abs(f[0] - x) > 150 || Math.abs(f[1] - z) > 150) return false; const P = []; for (let i = 0; i < f.length; i += 2) P.push([f[i], f[i + 1]]); return pointIn(P, x, z); });
+    const ok = async (base, x, z) => { if (!pointIn(base.P, x, z) || out.inWater(x, z)) return false; const nr = map.nearestRoad(x, z); if (nr && nr.d < 6) return false; return !inB(await blds(x, z), x, z); };
+    const taken = [];
+    // the nearest spot to `from` where every footprint point (local x, z; turned by yaw) is clear
+    const find = async (base, foot, yaw, from, r) => {
+      const c = Math.cos(yaw), sn = Math.sin(yaw);
+      for (let d = 0; d < 1500; d += 15) for (let a = 0; a < 6.283; a += d ? 15 / d : 7) {
+        const x = from.x + Math.cos(a) * d, z = from.z + Math.sin(a) * d;
+        if (taken.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + r)) continue;
+        let good = true; for (const [lx, lz] of foot) if (!(await ok(base, x + lx * c + lz * sn, z - lx * sn + lz * c))) { good = false; break; }
+        if (good) { taken.push({ x, z, r }); return { x, z, yaw }; }
+      }
+      return null;
+    };
+    const grid = (w, d, st) => { const L = []; for (let x = -w / 2; x <= w / 2 + 0.01; x += st) for (let z = -d / 2; z <= d / 2 + 0.01; z += st) L.push([x, z]); return L; };
+    const put = (model, q) => { const m = model.clone(true); m.position.set(q.x, 0, q.z); m.rotation.y = q.yaw; m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(m); return m; };
+    const box = (q, w, d, h) => { const c = Math.cos(q.yaw), sn = Math.sin(q.yaw); city.addCollider([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([lx, lz]) => [q.x + lx * c + lz * sn, q.z - lx * sn + lz * c]), h); };
+    const army = (map.bases || []).find((b) => b.kind === 'army');
+    if (army) {
+      for (let k = 0; k < 40 && !out.battery; k++) await new Promise((r) => setTimeout(r, 100)); // next to the S-350 battery
+      const from = out.battery || { x: (army.x0 + army.x1) / 2, z: (army.z0 + army.z1) / 2 };
+      if (out.battery) taken.push({ x: from.x, z: from.z, r: 30 });
+      const camp = AC.basekit && await find(army, grid(74, 14, 6), 0.6, from, 40);
+      if (camp) { put(AC.basekit, camp); box(camp, 72, 12, 7); out.camp = camp; }
+      const tanks = AC.tank && await find(army, grid(20, 11, 4), 0.6, from, 14);
+      if (tanks) for (const k of [-1, 0, 1]) { const q = { x: tanks.x + Math.cos(0.6) * k * 7, z: tanks.z - Math.sin(0.6) * k * 7, yaw: 0.6 }; put(AC.tank, q); box(q, 3.8, 8, 2.6); }
+      if (tanks) out.tanks = tanks;
+    }
+    const navy = (map.bases || []).find((b) => b.kind === 'navy');
+    if (navy && AC.containers) {
+      for (let k = 0; k < 20 && !out.frigate; k++) await new Promise((r) => setTimeout(r, 100));
+      const from = out.frigate ? { x: out.frigate.position.x, z: out.frigate.position.z } : { x: (navy.x0 + navy.x1) / 2, z: (navy.z0 + navy.z1) / 2 };
+      out.dock = [];
+      for (let k = 0; k < 3; k++) { const q = await find(navy, grid(9, 11, 3), out.frigate ? out.frigate.rotation.y : 0, from, 9); if (!q) break; put(AC.containers, q); box(q, 7, 9.2, 5.2); out.dock.push(q); }
     }
   })();
   // ---- perimeter fence around the airports and the army and naval bases: chain link with barbed wire, gates where roads enter ----
   {
     const fence = new GeoBuilder(), net = new GeoBuilder(), F = '#8d949a';
     const onRoad = (x, z) => { for (const s of map.segsNear(x, z)) if (s.ay < 2 && s.by < 2 && s.r.t !== 'footway') { const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)); if (Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) < s.w / 2 + 1.2) return s; } return null; };
-    let gatesMade = 0;
+    let gatesMade = 0; const guardPosts = []; // gates of the three military bases get guards and sandbags
     for (const a of [...city.bigAreas.filter((x) => x.k === 'aerodrome'), ...(map.bases || []).filter((b) => b.kind !== 'air')]) {
       const P = a.P;
+      const mil = !!a.kind || (map.bases || []).some((b) => b.kind === 'air' && pointIn(b.P, (a.x0 + a.x1) / 2, (a.z0 + a.z1) / 2));
       for (let i = 0; i < P.length; i++) {
         const p = P[i], q = P[(i + 1) % P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.5) continue;
         const dx = (q[0] - p[0]) / L, dz = (q[1] - p[1]) / L, yaw = Math.atan2(dx, dz);
@@ -361,6 +417,7 @@ export function createLandmarks(scene, map, city, opts = {}) {
             const hx = bx - dx * 3 + nx * 4, hz = bz - dz * 3 + nz * 4;
             fence.box(2.4, 2.6, 2.4, '#e8e0c8', hx, 1.3, hz); fence.box(2.9, 0.15, 2.9, '#2e5e3a', hx, 2.68, hz); fence.box(1.6, 0.7, 0.05, '#2c3b42', hx, 1.6, hz + 1.21);
             city.addCollider([[hx - 1.2, hz - 1.2], [hx + 1.2, hz - 1.2], [hx + 1.2, hz + 1.2], [hx - 1.2, hz + 1.2]], 2.6);
+            if (mil) guardPosts.push({ hx, hz, nx, nz, dx, dz, yaw, a: [bx - dx * 1.4 + nx * 2.2, bz - dz * 1.4 + nz * 2.2], b: [p[0] + dx * (g1 + 1.4) + nx * 2.2, p[1] + dz * (g1 + 1.4) + nz * 2.2] });
             gatesMade++;
           }
           gap = null;
@@ -375,6 +432,24 @@ export function createLandmarks(scene, map, city, opts = {}) {
     }
     const fm = new THREE.Mesh(fence.build(), MAT), nm = new THREE.Mesh(net.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.3, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
     scene.add(fm, nm); out.gates = gatesMade;
+    // the guards: two soldiers at each military gate, facing the road, and a sandbag wall by the guard post
+    const inst = (model, list) => {
+      if (!model || !list.length) return;
+      model.updateMatrixWorld(true); const parts = []; model.traverse((m) => { if (m.isMesh) parts.push(m); });
+      for (const m of parts) {
+        const im = new THREE.InstancedMesh(m.geometry, m.material, list.length);
+        list.forEach((M, i) => im.setMatrixAt(i, M.clone().multiply(m.matrixWorld)));
+        im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+      }
+    };
+    const at = (x, z, yaw) => new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
+    const sold = [], bags = [];
+    for (const g of guardPosts) {
+      const face = Math.atan2(g.nx, g.nz);
+      for (const [x, z] of [g.a, g.b]) { sold.push(at(x, z, face)); city.addColumn(x, z, 0.35); }
+      const sx = g.hx - g.nx * 3.6 - g.dx * 1.5, sz = g.hz - g.nz * 3.6 - g.dz * 1.5; bags.push(at(sx, sz, g.yaw)); city.addColumn(sx, sz, 1.6);
+    }
+    inst(AC.soldier, sold); inst(AC.sandbags, bags); out.guards = sold.length;
   }
   // ---- Hajiganj Fort: the real one is in Narayanganj, outside the map; this copy guards the Balu at Demra ----
   if (AC.fort) {

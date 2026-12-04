@@ -111,7 +111,7 @@ const VEHICLE_MODELS = [
   ['rickshaw', 'rickshaw', ['rickshaw_hd'], 1, { len: 2.45 }], // the model is ~12% oversized: real 28" wheels, a saddle a puller can pedal from
   ['car', 'cubara', ['vehicles/cubara'], 1], ['car', 'sport', ['car_sport'], 0, { mirror: true }], ['car', 'liga', ['vehicles/liga'], 0],
   ['bus', 'citybus', ['vehicles/citybus'], 0.7], ['bus', 'schoolbus', ['vehicles/bus'], 0.3],
-  ['bike', 'yz450f', ['vehicles/yz450f'], 0, { paint: '#1f4fd1' }], ['bike', 'motorcycle', ['vehicles/motorcycle'], 1],
+  ['bike', 'yz450f', ['vehicles/yz450f'], 0, { paint: '#1f4fd1' }], ['bike', 'motorcycle', ['vehicles/motorcycle'], 1], ['bike', 'scooter', ['vehicles/scooter'], 0.5, { rotY: Math.PI, len: 1.9 }],
   ['cycle', 'cycle', ['vehicles/cycle'], 1, { paint: '#2b2b2b' }],
   ['truck', 'decorated', ['vehicles/decotruck'], 1.2], ['truck', 'garbage', ['vehicles/garbagetruck'], 0.3], ['truck', 'service', ['vehicles/rdservtruck'], 0.35], ['truck', 'postvan', ['vehicles/postvan'], 0.35],
   ['ambulance', 'ambulance', ['vehicles/ambulance'], 1], ['police', 'police', ['vehicles/policesedan'], 0.6],
@@ -184,12 +184,17 @@ await Promise.all([['ak47', 'props/ak47'], ['ak12', 'props/ak12sk', Math.PI], ['
 }));
 await status('Launching boats at Sadarghat…');
 const aircraft = {};
-await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18'], ['bizjet'], ['scifijet'], ['hangar', 0, 'props/hangar'], ['coach', Math.PI / 2, 'props/coach'], ['fort', 0, 'landmarks/hajiganj_fort'], ['frigate', 0, 'vehicles/frigate'], ['s350', 0, 'military/s350'], ['flak88', 0, 'military/flak88'], ['footbridge', 0, 'props/footbridge'], ['archbridge', 0, 'props/archbridge']].map(async ([k, rotY, path]) => {
+await Promise.all([['a310', Math.PI], ['j7'], ['c17'], ['dc9'], ['mig33'], ['c18'], ['bizjet'], ['scifijet'], ['hangar', 0, 'props/hangar'], ['coach', Math.PI / 2, 'props/coach'], ['fort', 0, 'landmarks/hajiganj_fort'], ['frigate', 0, 'vehicles/frigate'], ['s350', 0, 'military/s350'], ['flak88', 0, 'military/flak88'], ['footbridge', 0, 'props/footbridge'], ['archbridge', 0, 'props/archbridge'],
+  // more aircraft (Su-57, Sol-74 and Chernovan Nemesis jets; Merlin and MH-6 helicopters), army kit, naval dock containers
+  ['su57'], ['sol74'], ['nemesis'], ['merlin', Math.PI / 2], ['mh6', -Math.PI / 4],
+  ['tank', 0, 'military/tank'], ['soldier', -Math.PI / 2, 'military/soldier'], ['checkpoint', 0, 'military/checkpoint'], ['basekit', 0, 'military/basekit'],
+  ['barricades', 0, 'military/barricades'], ['sandbags', 0, 'military/sandbags'], ['containers', 0, 'props/containers']].map(async ([k, rotY, path]) => {
   try { const g = (await new GLTFLoader().loadAsync(`assets/models/${path || 'aircraft/' + k}.glb`)).scene; if (k === 'hangar') g.traverse((m) => { if (m.isMesh) [].concat(m.material).forEach((mt) => { if (mt.color && mt.color.getHSL({}).l < 0.25) mt.color.set('#8b939b'); }); });
   if (rotY) { const w = new THREE.Group(); g.rotation.y = rotY; w.add(g); aircraft[k] = w; } else aircraft[k] = g; } catch { /* missing */ }
 }));
 if (aircraft.coach) train.setCoach(aircraft.coach); // Bangladesh Railway LHB coaches
 // the S-350 launcher's camouflage material came in as see-through: solid paint, only its glass stays clear
+aircraft.barricades?.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) if (!mt.map) mt.color.set('#b7b3a8'); }); // plain concrete
 aircraft.s350?.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) if (!/vitre/i.test(mt.name)) Object.assign(mt, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0 }); });
 // Dhaka Metro Rail (MRT Line 6): stations on the viaduct and three trains (tools/blender/metro.py)
 const metro = new Metro(scene, map, await new GLTFLoader().loadAsync('assets/models/vehicles/metro.glb').then((g) => g.scene).catch(() => null));
@@ -252,7 +257,7 @@ for (const k of ['mig33', 'c17', 'c18']) aircraft[k]?.traverse((m) => { // the S
   };
   if (aircraft.j7) hang(aircraft.j7, [[-2.55, 0.72, -2.4], [2.55, 0.72, -2.4], [-1.75, 0.46, -2.2], [1.75, 0.46, -2.2]], [[-0.5, 0.75, 2.4], [0.5, 0.75, 2.4]]);
   const ray = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0), down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
-  for (const k of ['mig33', 'scifijet', 'c17', 'c18']) {
+  for (const k of ['mig33', 'scifijet', 'c17', 'c18', 'su57', 'sol74', 'nemesis']) {
     const model = aircraft[k]; if (!model) continue;
     model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model), hx = (box.max.x - box.min.x) / 2, cx = (box.max.x + box.min.x) / 2;
